@@ -45,7 +45,8 @@
         {
           "locationWhenInUsePermission": "移動記録のために現在地を取得します。"
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "reactCompiler": true
