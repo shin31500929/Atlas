@@ -14,6 +14,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import PostCard from "../../components/PostCard";
 import { COLORS } from "../recording/constants";
 import { usePostList } from "../../hooks/usePostList";
+import { useAppTheme } from "../../theme/ThemeContext";
 import type RootStackParamList from "../../navigation/type";
 import type TabParamList from "../../navigation/TabType";
 
@@ -33,6 +34,9 @@ function HomeScreen({ navigation }: Props) {
     loadMore,
     toggleLike,
   } = usePostList();
+  const { colors } = useAppTheme();
+  // 背景はテーマ（ライト/ダーク）に合わせる
+  const background = { backgroundColor: colors.background };
 
   // 画面に戻ってくるたびに先頭から読み直す（投稿直後に反映させるため）
   useFocusEffect(
@@ -43,14 +47,14 @@ function HomeScreen({ navigation }: Props) {
 
   if (loading && posts.length === 0) {
     return (
-      <View style={[styles.container, styles.center]}>
+      <View style={[styles.container, background, styles.center]}>
         <ActivityIndicator color={COLORS.primary} />
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, background]}>
       <FlatList
         data={posts}
         keyExtractor={(item) => item.id}
