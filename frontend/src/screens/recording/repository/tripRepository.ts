@@ -1,5 +1,6 @@
 import {
   getRecordLocations,
+  getRecord,
   getRecords,
   type ServerLocation,
   type ServerRecord,
@@ -163,10 +164,8 @@ export async function findTripRecord(
   recordId: string,
 ): Promise<TripRecord | null> {
   try {
-    const records = await getRecords();
-    const record = records.find(
-      (item: ServerRecord) => String(item.id) === String(recordId),
-    );
+    // ほかの人の投稿から開いたときも取れるよう、一覧ではなく1件で取る
+    const record = isLocalId(recordId) ? null : await getRecord(recordId);
 
     if (record) {
       return await fetchTripRecord(record);

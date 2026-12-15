@@ -48,6 +48,7 @@
         }
       ],
       "expo-image",
+      "expo-secure-store",
       [
         "expo-location",
         {

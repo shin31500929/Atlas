@@ -83,7 +83,7 @@ function HomeScreen({ navigation }: Props) {
         }
         renderItem={({ item }) => (
           <PostCard
-            userId="user"
+            userId={item.author?.name ?? "ゲスト"}
             content={item.content}
             postedAt={new Date(item.createdAt)}
             postedImage={item.imagePath}

@@ -21,6 +21,8 @@ import {
 type Options = {
   /** true でいいね済みの投稿だけ */
   liked?: boolean;
+  /** true でログイン中のユーザーの投稿だけ */
+  mine?: boolean;
   /** true で自分のお気に入り（🔖 保存済み）の投稿だけ。liked より優先 */
   favorites?: boolean;
   pageSize?: number;
@@ -43,6 +45,7 @@ type Options = {
  */
 export function usePostList({
   liked,
+  mine,
   favorites = false,
   pageSize = POSTS_PAGE_SIZE,
 }: Options = {}) {
@@ -58,11 +61,11 @@ export function usePostList({
         );
         return page;
       }
-      const page = await getPosts({ limit: pageSize, offset, liked });
+      const page = await getPosts({ limit: pageSize, offset, liked, mine });
       void syncFavoritesFor(page.map((post) => post.id));
       return page;
     },
-    [favorites, liked, pageSize],
+    [favorites, liked, mine, pageSize],
   );
 
   const [posts, setPosts] = useState<Post[]>([]);
@@ -82,7 +85,7 @@ export function usePostList({
       const current = ++generation.current;
       const cacheKey = favorites
         ? cacheKeys.favoritesFirstPage(pageSize)
-        : cacheKeys.postsFirstPage({ liked, limit: pageSize });
+        : cacheKeys.postsFirstPage({ liked, mine, limit: pageSize });
       const cached = getCached<Post[]>(cacheKey);
 
       if (!pullToRefresh && cached) {
@@ -125,7 +128,7 @@ export function usePostList({
         }
       }
     },
-    [favorites, fetchPage, liked, pageSize],
+    [favorites, fetchPage, liked, mine, pageSize],
   );
 
   const loadMore = useCallback(async () => {

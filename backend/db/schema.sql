@@ -2,6 +2,22 @@
 -- サーバー起動時に DatabaseService が自動で実行する（何度実行しても安全）。
 -- Supabase の SQL Editor に貼り付けて手動で実行してもよい。
 
+-- ログインするユーザー（issue #25 / #31）。
+-- パスワードは scrypt でハッシュ化した文字列だけを保存する（平文は保存しない）。
+CREATE TABLE IF NOT EXISTS users (
+  id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  email         TEXT        NOT NULL,
+  username      TEXT        NOT NULL,
+  name          TEXT        NOT NULL,
+  avatar_url    TEXT,
+  password_hash TEXT        NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 大文字・小文字の違いだけのメールアドレス / ユーザー名は同じものとみなす
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_idx ON users (lower(email));
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx ON users (lower(username));
+
 CREATE TABLE IF NOT EXISTS records (
   id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   title       TEXT        NOT NULL,
@@ -35,6 +51,15 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 
 CREATE INDEX IF NOT EXISTS posts_created_at_idx ON posts (created_at DESC);
+
+-- 記録・投稿を作ったユーザー。
+-- ログイン機能より前に作られた行は持ち主がいないので NULL のまま残す
+-- （記録は誰の一覧にも出ない。投稿はタイムラインに作者なしで出る）。
+ALTER TABLE records ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users (id) ON DELETE CASCADE;
+ALTER TABLE posts   ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users (id) ON DELETE CASCADE;
+
+CREATE INDEX IF NOT EXISTS records_user_id_started_at_idx ON records (user_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS posts_user_id_created_at_idx ON posts (user_id, created_at DESC);
 
 -- お気に入り（issue #29）。ユーザーと投稿の多対多。
 -- user_id は users(id) を指す。ログイン機能が入るまでは仮のID 0 が入る。

@@ -1,6 +1,9 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -19,6 +22,7 @@ import CardComponent from "../../components/Card";
 import PostCard from "../../components/PostCard";
 import ProfileTabs, { type ProfileTabKey } from "../../navigation/Profiletab";
 import { usePostList } from "../../hooks/usePostList";
+import { useAuth } from "../../auth/AuthContext";
 import ThemeSettingModal from "../../components/ThemeSettingModal";
 import { useAppTheme } from "../../theme/ThemeContext";
 import { toggleFavorite, useFavoriteIds } from "../../state/favorites";
@@ -69,7 +73,8 @@ function ProfileScreen({ navigation }: Props) {
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const { colors } = useAppTheme();
 
-  // ログイン機能ができるまでは、全投稿 = 自分の投稿として扱う
+  const { user, logout } = useAuth();
+
   const {
     posts,
     loading,
@@ -82,8 +87,22 @@ function ProfileScreen({ navigation }: Props) {
   } = usePostList({
     liked: tab === "Like" ? true : undefined,
     favorites: tab === "Saved",
+    // 投稿タブは自分の投稿だけ
+    mine: tab === "Post",
   });
   const favoriteIds = useFavoriteIds();
+
+  const confirmLogout = () => {
+    const message = "ログアウトしますか？";
+    if (Platform.OS === "web") {
+      if (window.confirm(message)) void logout();
+      return;
+    }
+    Alert.alert(message, undefined, [
+      { text: "キャンセル", style: "cancel" },
+      { text: "ログアウト", style: "destructive", onPress: () => void logout() },
+    ]);
+  };
 
   const loadStats = useCallback(async () => {
     // サーバーに繋がらないときは端末のキャッシュから計算される
@@ -113,7 +132,25 @@ function ProfileScreen({ navigation }: Props) {
     <View style={styles.inner}>
       <View style={styles.iconWrap}>
         {/* 画像が無いときはLINE のような人型のデフォルトアイコン */}
-        <Iconcomponent size={96} />
+        <Iconcomponent size={96} imageUri={user?.avatarUrl ?? undefined} />
+        <Text style={[styles.name, { color: colors.onSurface }]}>
+          {user?.name ?? ""}
+        </Text>
+        {user ? (
+          <Text style={[styles.username, { color: colors.textMuted }]}>
+            @{user.username}
+          </Text>
+        ) : null}
+        <Pressable
+          onPress={confirmLogout}
+          hitSlop={8}
+          accessibilityRole="button"
+          style={styles.logout}
+        >
+          <Text style={[styles.logoutText, { color: colors.textMuted }]}>
+            ログアウト
+          </Text>
+        </Pressable>
       </View>
 
       <View style={styles.statsRow}>
@@ -185,7 +222,7 @@ function ProfileScreen({ navigation }: Props) {
         renderItem={({ item }) => (
           <View style={styles.postRow}>
             <PostCard
-              userId="user"
+              userId={item.author?.name ?? user?.name ?? ""}
               content={item.content}
               postedAt={new Date(item.createdAt)}
               postedImage={item.imagePath}
@@ -233,6 +270,24 @@ const styles = StyleSheet.create({
   iconWrap: {
     alignItems: "center",
     marginTop: 8,
+  },
+  name: {
+    marginTop: 12,
+    fontSize: 18,
+    fontWeight: "700",
+    color: COLORS.text,
+  },
+  logout: {
+    marginTop: 8,
+  },
+  logoutText: {
+    fontSize: 12,
+    textDecorationLine: "underline",
+  },
+  username: {
+    marginTop: 2,
+    fontSize: 13,
+    color: COLORS.label,
   },
   statsRow: {
     flexDirection: "row",

@@ -61,13 +61,17 @@ export function isOnline(state: NetworkLike | null | undefined): boolean {
   return state.isConnected !== false && state.isInternetReachable !== false;
 }
 
-/** 通信できなかった系のエラーか（この場合は今回の同期をあきらめる） */
+/**
+ * 通信できなかった系のエラーか（この場合は今回の同期をあきらめる）。
+ * ログインが切れている（401）ときも、ほかのログも送れないので同じ扱いにする。
+ */
 function isConnectivityError(error: unknown): boolean {
   return (
     error instanceof ApiError &&
     (error.kind === "network" ||
       error.kind === "timeout" ||
-      error.kind === "server")
+      error.kind === "server" ||
+      error.kind === "unauthorized")
   );
 }
 

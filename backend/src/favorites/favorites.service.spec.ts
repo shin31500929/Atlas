@@ -128,6 +128,8 @@ describe('FavoritesService', () => {
           liked: false,
           createdAt: createdAt.toISOString(),
           trip: null,
+          author: null,
+          isMine: false,
           favoritedAt: favoritedAt.toISOString(),
         },
       ]);

@@ -120,8 +120,8 @@ export const cacheKeys = {
   /** 投稿一覧（全部） */
   posts: "posts:",
   /** 投稿一覧の先頭ページ（絞り込み条件ごと） */
-  postsFirstPage: (params: { liked?: boolean; limit: number }) =>
-    `posts:first:liked=${params.liked ?? "all"}:limit=${params.limit}`,
+  postsFirstPage: (params: { liked?: boolean; mine?: boolean; limit: number }) =>
+    `posts:first:liked=${params.liked ?? "all"}:mine=${params.mine ? 1 : 0}:limit=${params.limit}`,
   /** お気に入り（全部） */
   favorites: "favorites:",
   favoritesFirstPage: (limit: number) => `favorites:first:limit=${limit}`,

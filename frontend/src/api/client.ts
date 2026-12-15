@@ -1,4 +1,5 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
+import { loadToken } from "../auth/tokenStorage";
 
 /**
  * バックエンドAPIを呼ぶための共通窓口（issue #24）。
@@ -31,15 +32,20 @@ export const apiClient = axios.create({
 // 認証トークン
 // ---------------------------------------------------------------------------
 
-let authToken: string | null = null;
+/**
+ * undefined はまだ端末の保存先を読んでいない状態。
+ * 画面を出さずに動くバックグラウンドの GPS 同期などでも Bearer が付くよう、
+ * 最初のリクエストのときに保存先（tokenStorage）から読み込む。
+ */
+let authToken: string | null | undefined = undefined;
 
-/** ログイン後に呼ぶ。以降のリクエストに Authorization: Bearer が付く */
+/** ログイン後に呼ぶ（ログアウト時は null）。以降のリクエストに Authorization: Bearer が付く */
 export function setAuthToken(token: string | null) {
   authToken = token;
 }
 
 export function getAuthToken() {
-  return authToken;
+  return authToken ?? null;
 }
 
 type UnauthorizedHandler = (error: ApiError) => void;
@@ -47,13 +53,16 @@ let unauthorizedHandler: UnauthorizedHandler | null = null;
 
 /**
  * 401 が返ってきたときの処理を登録する（ログイン画面に戻す等）。
- * 認証機能（#25 / #30）ができたらそちらから登録する想定。
+ * src/auth/AuthContext.tsx が登録している。
  */
 export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
   unauthorizedHandler = handler;
 }
 
-apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  if (authToken === undefined) {
+    authToken = await loadToken().catch(() => null);
+  }
   if (authToken && !config.headers.has("Authorization")) {
     config.headers.set("Authorization", `Bearer ${authToken}`);
   }

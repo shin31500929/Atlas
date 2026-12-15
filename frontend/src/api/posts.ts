@@ -1,3 +1,4 @@
+import type { PublicUser } from "./auth";
 import { apiClient } from "./client";
 import { cacheKeys, invalidateCached } from "../state/queryCache";
 
@@ -12,6 +13,10 @@ export type Post = {
   createdAt: string;
   /** 移動記録から投稿されたものだけ入る */
   trip: PostTrip | null;
+  /** 投稿したユーザー。ログイン機能より前の投稿は null */
+  author: PublicUser | null;
+  /** ログイン中のユーザー自身の投稿か */
+  isMine: boolean;
 };
 
 export type GetPostsParams = {
@@ -21,6 +26,8 @@ export type GetPostsParams = {
   offset?: number;
   /** true でいいね済みの投稿だけ */
   liked?: boolean;
+  /** true でログイン中のユーザーの投稿だけ（プロフィール） */
+  mine?: boolean;
 };
 
 /** 1ページあたりの件数の既定値 */
@@ -34,9 +41,10 @@ export const getPosts = async ({
   limit = POSTS_PAGE_SIZE,
   offset = 0,
   liked,
+  mine,
 }: GetPostsParams = {}): Promise<Post[]> => {
   const response = await apiClient.get<Post[]>("/posts", {
-    params: { limit, offset, liked },
+    params: { limit, offset, liked, mine: mine || undefined },
   });
 
   return response.data;

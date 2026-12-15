@@ -1,5 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import {
+  POST_COLUMNS,
+  toPost,
+  type Post,
+  type PostRow,
+} from '../posts/posts.service';
 
 /** お気に入りの状態（POST / DELETE /posts/:id/favorite が返す形） */
 export type FavoriteStatus = {
@@ -10,25 +16,11 @@ export type FavoriteStatus = {
 };
 
 /** お気に入り一覧の1件ぶん（投稿 + お気に入りした日時） */
-export type FavoritePost = {
-  id: string;
-  content: string;
-  imagePath: string | null;
-  likeCount: number;
-  liked: boolean;
-  createdAt: string;
-  trip: unknown;
+export type FavoritePost = Post & {
   favoritedAt: string;
 };
 
-type FavoritePostRow = {
-  id: string;
-  content: string;
-  image_path: string | null;
-  like_count: number;
-  liked: boolean;
-  created_at: Date;
-  trip: unknown;
+type FavoritePostRow = PostRow & {
   favorited_at: Date;
 };
 
@@ -103,10 +95,10 @@ export class FavoritesService {
     const offset = toNonNegativeInt(options.offset, 0);
 
     const rows = await this.db.query<FavoritePostRow>(
-      `SELECT p.id, p.content, p.image_path, p.like_count, p.liked,
-              p.created_at, p.trip, f.created_at AS favorited_at
+      `SELECT ${POST_COLUMNS}, f.created_at AS favorited_at
        FROM favorites f
        JOIN posts p ON p.id = f.post_id
+       LEFT JOIN users u ON u.id = p.user_id
        WHERE f.user_id = $1
        ORDER BY f.created_at DESC, f.id DESC
        LIMIT $2 OFFSET $3`,
@@ -114,13 +106,7 @@ export class FavoritesService {
     );
 
     return rows.map((row) => ({
-      id: String(row.id),
-      content: row.content,
-      imagePath: row.image_path,
-      likeCount: row.like_count,
-      liked: row.liked,
-      createdAt: row.created_at.toISOString(),
-      trip: row.trip,
+      ...toPost(row, userId),
       favoritedAt: row.favorited_at.toISOString(),
     }));
   }
