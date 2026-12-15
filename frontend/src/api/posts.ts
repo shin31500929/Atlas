@@ -1,11 +1,41 @@
 import { apiClient } from "./client";
 
-export const getPosts = async (limit: number, offset: number) => {
-  const response = await apiClient.get("/posts", {
-    params: {
-      limit,
-      offset,
-    },
+/** GET /posts が返す1件ぶんの形（backend/src/posts/posts.service.ts の Post と対応） */
+export type Post = {
+  id: string;
+  content: string;
+  imagePath: string | null;
+  likeCount: number;
+  liked: boolean;
+  /** ISO 8601 */
+  createdAt: string;
+  /** 移動記録から投稿されたものだけ入る */
+  trip: PostTrip | null;
+};
+
+export type GetPostsParams = {
+  /** 1回で取る件数（サーバー側で最大100） */
+  limit?: number;
+  /** 何件目から取るか */
+  offset?: number;
+  /** true でいいね済みの投稿だけ */
+  liked?: boolean;
+};
+
+/** 1ページあたりの件数の既定値 */
+export const POSTS_PAGE_SIZE = 20;
+
+/**
+ * 投稿一覧を新しい順に取る（issue #26）。
+ * 全件は取らず、limit / offset でページごとに取る。
+ */
+export const getPosts = async ({
+  limit = POSTS_PAGE_SIZE,
+  offset = 0,
+  liked,
+}: GetPostsParams = {}): Promise<Post[]> => {
+  const response = await apiClient.get<Post[]>("/posts", {
+    params: { limit, offset, liked },
   });
 
   return response.data;
@@ -39,13 +69,13 @@ export const createPost = async (
   return response.data;
 };
 
-export const likePost = async (postId: string) => {
-  const response = await apiClient.post(`/posts/${postId}/likes`);
+export const likePost = async (postId: string): Promise<Post> => {
+  const response = await apiClient.post<Post>(`/posts/${postId}/likes`);
   return response.data;
 };
 
-export const unlikePost = async (postId: string) => {
-  const response = await apiClient.delete(`/posts/${postId}/likes`);
+export const unlikePost = async (postId: string): Promise<Post> => {
+  const response = await apiClient.delete<Post>(`/posts/${postId}/likes`);
   return response.data;
 };
 

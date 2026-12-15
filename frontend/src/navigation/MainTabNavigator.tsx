@@ -67,6 +67,8 @@ function MainTabNavigator() {
         component={ProfileScreen}
         options={{
           title: "プロフィール",
+          // プロフィール画面は自前のヘッダー（HeaderComponent）を使う
+          headerShown: false,
           tabBarShowLabel: false,
           tabBarIcon: ({ focused, color, size }) => (
             <Ionicons

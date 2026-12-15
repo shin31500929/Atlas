@@ -175,3 +175,27 @@ export async function findTripRecord(
 
   return cached.find((trip) => String(trip.id) === String(recordId)) ?? null;
 }
+
+/** プロフィールに出す集計値 */
+export type TripStats = {
+  /** 全記録の合計距離 (km) */
+  totalDistanceKm: number;
+  /** 全記録の中での最高速度 (km/h) */
+  maxSpeedKmh: number;
+};
+
+/** 記録の一覧から、総移動距離と最高速度を出す */
+export function summarizeTrips(trips: TripRecord[]): TripStats {
+  return trips.reduce<TripStats>(
+    (acc, trip) => ({
+      totalDistanceKm:
+        acc.totalDistanceKm +
+        (Number.isFinite(trip.distanceKm) ? trip.distanceKm : 0),
+      maxSpeedKmh: Math.max(
+        acc.maxSpeedKmh,
+        Number.isFinite(trip.maxSpeedKmh) ? trip.maxSpeedKmh : 0,
+      ),
+    }),
+    { totalDistanceKm: 0, maxSpeedKmh: 0 },
+  );
+}

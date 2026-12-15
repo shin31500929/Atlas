@@ -18,9 +18,21 @@ import { PostsService, type PostTrip } from './posts.service';
 export class PostsController {
   constructor(private readonly postsService: PostsService) {}
 
+  /**
+   * GET /posts?limit=20&offset=0&liked=true
+   * limit / offset でページ送り、liked でいいね済みの投稿だけに絞れる。
+   */
   @Get()
-  findAll(@Query('limit') limit = '5', @Query('offset') offset = '0') {
-    return this.postsService.findAll(Number(limit), Number(offset));
+  findAll(
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Query('liked') liked?: string,
+  ) {
+    return this.postsService.findAll({
+      limit: limit === undefined ? undefined : Number(limit),
+      offset: offset === undefined ? undefined : Number(offset),
+      liked: liked === 'true' ? true : liked === 'false' ? false : undefined,
+    });
   }
 
   @Post()

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ImageSourcePropType, View, StyleSheet, Pressable } from "react-native";
 import { Avatar, Button, Card as PaperCard, Text } from "react-native-paper";
+import { API_URL } from "../api/client";
 import type { PostTrip } from "../api/posts";
 import { COLORS } from "../screens/recording/constants";
 import {
@@ -59,7 +60,7 @@ const PostCard = (props: Props) => {
   const imageUri = props.postedImage
     ? props.postedImage.startsWith("http")
       ? props.postedImage
-      : `http://localhost:3000${props.postedImage}`
+      : `${API_URL}${props.postedImage}`
     : null;
 
   return (

@@ -1,120 +1,251 @@
+import { useCallback, useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
+import type { CompositeScreenProps } from "@react-navigation/native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
-import { View, Text } from "react-native";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type TabParamList from "../../navigation/TabType";
+import type RootStackParamList from "../../navigation/type";
 import Iconcomponent from "../../components/Icon";
 import HeaderComponent from "../../components/Header";
 import CardComponent from "../../components/Card";
-import FooterComponent from "@/components/Footer";
-import ButtonComponent from "@/components/Button";
-import PostComponent from "@/components/PostCard";
-import ProfileTab from "../../navigation/Profiletab";
+import PostCard from "../../components/PostCard";
+import ProfileTabs, { type ProfileTabKey } from "../../navigation/Profiletab";
+import { usePostList } from "../../hooks/usePostList";
+import {
+  listTripRecords,
+  summarizeTrips,
+  type TripStats,
+} from "../recording/repository/tripRepository";
+import { COLORS } from "../recording/constants";
+import { formatDistance, formatSpeed } from "../recording/utils";
 
-type Props = BottomTabScreenProps<TabParamList, "Profile">;
+type Props = CompositeScreenProps<
+  BottomTabScreenProps<TabParamList, "Profile">,
+  NativeStackScreenProps<RootStackParamList>
+>;
+
+/** 画面幅が広いとき（タブレット・Web）に中身が横に伸びすぎないようにする */
+const CONTENT_MAX_WIDTH = 560;
+
+type StatCardProps = {
+  label: string;
+  value: string;
+  unit: string;
+};
+
+function StatCard({ label, value, unit }: StatCardProps) {
+  return (
+    <CardComponent style={styles.statCard}>
+      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={styles.statUnit}>{unit}</Text>
+    </CardComponent>
+  );
+}
 
 function ProfileScreen({ navigation }: Props) {
+  const [tab, setTab] = useState<ProfileTabKey>("Post");
+  const [stats, setStats] = useState<TripStats | null>(null);
+
+  // ログイン機能ができるまでは、全投稿 = 自分の投稿として扱う
+  const {
+    posts,
+    loading,
+    refreshing,
+    loadingMore,
+    error,
+    reload,
+    loadMore,
+    toggleLike,
+  } = usePostList({ liked: tab === "Like" ? true : undefined });
+
+  const loadStats = useCallback(async () => {
+    // サーバーに繋がらないときは端末のキャッシュから計算される
+    const { trips } = await listTripRecords();
+    setStats(summarizeTrips(trips));
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadStats();
+    }, [loadStats]),
+  );
+
+  // 画面に戻ったとき・タブを切り替えたときに投稿を読み直す
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
+  const onRefresh = () => {
+    void loadStats();
+    void reload({ pullToRefresh: true });
+  };
+
+  const header = (
+    <View style={styles.inner}>
+      <View style={styles.iconWrap}>
+        {/* 画像が無いときはLINE のような人型のデフォルトアイコン */}
+        <Iconcomponent size={96} />
+      </View>
+
+      <View style={styles.statsRow}>
+        <StatCard
+          label="総移動距離"
+          value={stats ? formatDistance(stats.totalDistanceKm) : "-"}
+          unit="km"
+        />
+        <StatCard
+          label="最高速度"
+          value={stats ? formatSpeed(stats.maxSpeedKmh) : "-"}
+          unit="km/h"
+        />
+      </View>
+
+      <ProfileTabs selected={tab} onChange={setTab} />
+
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+
+  const emptyText =
+    tab === "Like" ? "いいねした投稿はまだありません" : "まだ投稿がありません";
+
   return (
-    <View style={{ flex: 1 }}>
-      <View>
-        <HeaderComponent
-          title=""
-          style={{ backgroundColor: "transparent", elevation: 0 }}
-          onBackPress={() => navigation.goBack()}
-        />
-      </View>
+    <View style={styles.container}>
+      <HeaderComponent title="プロフィール" />
 
-      <View
-        style={{
-          alignItems: "center",
-          marginTop: -40,
-        }}
-      >
-        <Iconcomponent
-          size={100}
-          imageUri="https://images.unsplash.com/photo-1682685794700-1f3c7e5d8b4e?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8&auto=format&fit=crop&w=687&q=80"
-        />
-      </View>
-
-      <View
-        style={{
-          alignItems: "center",
-          marginTop: 5,
-        }}
-      >
-      </View>
-      <View
-        style={{
-          alignItems: "center",
-          marginTop: 5,
-        }}
-      >
-      </View>
-      <View
-        style={{
-          alignItems: "center",
-          marginTop: 10,
-        }}
-      >
-        <ButtonComponent
-          textColor="white"
-          text="プロフィールを編集"
-          onPress={() => console.log("プロフィールを編集")}
-          buttonColor="#138581"
-        />
-      </View>
-      
-
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          width: "100%",
-          paddingHorizontal: 70,
-          marginTop: 20,
-        }}
-      >
-        <View
-          style={{
-            width: "45%",
-            height: 100,
-            borderColor: "#8f9995",
-            borderWidth: 1,
-            borderRadius: 10,
-            padding: 10,
-          }}
-        >
-          <Text style={{ textAlign: "center" }}>総移動距離</Text>
-          <Text style={{ textAlign: "center", fontSize: 30 }}>0.0</Text>
-          <Text style={{ textAlign: "center" }}>km</Text>
-        </View>
-
-        
-
-        <View
-          style={{
-            width: "45%",
-            height: 100,
-            borderColor: "#8f9995",
-            borderWidth: 1,
-            borderRadius: 10,
-            padding: 10,
-          }}
-        >
-          <Text style={{ textAlign: "center" }}>最高速度</Text>
-          <Text style={{ textAlign: "center", fontSize: 30 }}>0.0</Text>
-          <Text style={{ textAlign: "center" }}>km/h</Text>
-        </View>
-      </View>
-
-      <ProfileTab/>
-      
-      <View>
-        <FooterComponent>
-
-        </FooterComponent>
-      </View>
-          
+      <FlatList
+        data={loading ? [] : posts}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={header}
+        contentContainerStyle={styles.listContent}
+        onEndReached={() => void loadMore()}
+        onEndReachedThreshold={0.5}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={COLORS.primary}
+          />
+        }
+        ListEmptyComponent={
+          loading ? (
+            <ActivityIndicator style={styles.spacer} color={COLORS.primary} />
+          ) : error ? null : (
+            <Text style={styles.empty}>{emptyText}</Text>
+          )
+        }
+        ListFooterComponent={
+          loadingMore ? (
+            <ActivityIndicator style={styles.spacer} color={COLORS.primary} />
+          ) : null
+        }
+        renderItem={({ item }) => (
+          <View style={styles.postRow}>
+            <PostCard
+              userId="user"
+              content={item.content}
+              postedAt={new Date(item.createdAt)}
+              postedImage={item.imagePath}
+              likeCount={item.likeCount}
+              liked={item.liked}
+              trip={item.trip}
+              onOpenTrip={
+                item.trip?.recordId
+                  ? () =>
+                      navigation.navigate("RecordingMap", {
+                        recordId: item.trip?.recordId ?? undefined,
+                      })
+                  : undefined
+              }
+              onLike={() => void toggleLike(item.id)}
+            />
+          </View>
+        )}
+      />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+  },
+  listContent: {
+    paddingBottom: 24,
+  },
+  inner: {
+    width: "100%",
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignSelf: "center",
+    paddingHorizontal: 16,
+  },
+  postRow: {
+    width: "100%",
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignSelf: "center",
+  },
+  iconWrap: {
+    alignItems: "center",
+    marginTop: 8,
+  },
+  statsRow: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 24,
+    marginBottom: 16,
+  },
+  statCard: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    alignItems: "center",
+  },
+  statLabel: {
+    fontSize: 13,
+    color: COLORS.label,
+  },
+  statValue: {
+    fontSize: 30,
+    fontWeight: "600",
+    color: COLORS.text,
+    marginVertical: 2,
+  },
+  statUnit: {
+    fontSize: 13,
+    color: COLORS.label,
+  },
+  empty: {
+    fontSize: 13,
+    color: COLORS.label,
+    textAlign: "center",
+    paddingVertical: 24,
+  },
+  error: {
+    fontSize: 13,
+    color: COLORS.stop,
+    textAlign: "center",
+    paddingVertical: 12,
+  },
+  spacer: {
+    paddingVertical: 24,
+  },
+});
 
 export default ProfileScreen;
