@@ -35,3 +35,32 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 
 CREATE INDEX IF NOT EXISTS posts_created_at_idx ON posts (created_at DESC);
+
+-- お気に入り（issue #29）。ユーザーと投稿の多対多。
+-- user_id は users(id) を指す。ログイン機能が入るまでは仮のID 0 が入る。
+CREATE TABLE IF NOT EXISTS favorites (
+  id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id     BIGINT      NOT NULL,
+  post_id     BIGINT      NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- 同じ投稿を何度もお気に入りできないようにする
+  UNIQUE (user_id, post_id)
+);
+
+CREATE INDEX IF NOT EXISTS favorites_user_id_created_at_idx
+  ON favorites (user_id, created_at DESC);
+
+-- users テーブルがあれば favorites.user_id に外部キーを張る（ログイン機能の後から入っても動くように）。
+-- 仮ユーザー(0)など、存在しないユーザーのお気に入りは先に消しておく。
+DO $$
+BEGIN
+  IF to_regclass('users') IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'favorites_user_id_fkey'
+  ) THEN
+    DELETE FROM favorites f
+      WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = f.user_id);
+    ALTER TABLE favorites
+      ADD CONSTRAINT favorites_user_id_fkey
+      FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE;
+  END IF;
+END $$;
