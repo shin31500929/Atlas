@@ -5,6 +5,7 @@ import {
   type ServerRecord,
 } from "../../../api/records";
 import { getTrips } from "../storage/tripStorage";
+import { isLocalId } from "../offline/gpsLogStore";
 import { haversineDistance } from "../utils";
 import type { GeoPoint, LatLng, TripRecord } from "../types";
 
@@ -130,6 +131,12 @@ export async function listTripRecords(): Promise<ListTripsResult> {
     const trips = await Promise.all(
       records.map((record: ServerRecord) => fetchTripRecord(record)),
     );
+
+    // オフラインで記録して、まだサーバーに届いていないものも一覧に混ぜる
+    const pending = (await getTrips().catch(() => [] as TripRecord[])).filter(
+      (trip) => isLocalId(trip.id),
+    );
+    trips.push(...pending);
 
     // 新しい順
     trips.sort((a, b) => b.startedAt.localeCompare(a.startedAt));

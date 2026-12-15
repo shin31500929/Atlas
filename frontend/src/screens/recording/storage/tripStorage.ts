@@ -34,3 +34,31 @@ export async function saveTrip(
 export async function clearTrips(): Promise<void> {
   await AsyncStorage.removeItem(TRIPS_STORAGE_KEY);
 }
+
+/**
+ * 記録の ID を付け替える。
+ * オフラインで記録したものは端末の仮 ID（local-...）で保存しておき、
+ * サーバーに記録ができた時点でサーバーの ID に置き換える。
+ */
+export async function replaceTripId(
+  oldId: string,
+  newId: string,
+): Promise<void> {
+  if (oldId === newId) {
+    return;
+  }
+
+  const trips = await getTrips();
+  let changed = false;
+  const next = trips.map((trip) => {
+    if (trip.id !== oldId) {
+      return trip;
+    }
+    changed = true;
+    return { ...trip, id: newId };
+  });
+
+  if (changed) {
+    await AsyncStorage.setItem(TRIPS_STORAGE_KEY, JSON.stringify(next));
+  }
+}

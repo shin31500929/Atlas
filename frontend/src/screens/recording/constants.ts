@@ -13,8 +13,12 @@ export const COLORS = {
   mapPlaceholder: "#E8EDEA",
 } as const;
 
-/** 発表会用デモ */
-export const DEMO_PRESENTATION = true;
+/**
+ * 発表会用デモに切り替えるスイッチ。
+ * true: GPS を使わず、目的地へ 1 m/s で直線移動したことにする（RecordingDemoScreen）
+ * false: 実際の GPS で記録する。オフラインでも端末に記録し、つながったら送る（GpsRecordingScreen）
+ */
+export const DEMO_PRESENTATION = false;
 /** デモ速度: 1 m/s（= 3.6 km/h） */
 export const DEMO_SPEED_M_PER_SEC = 1;
 /** 位置送信・UI更新の間隔 */

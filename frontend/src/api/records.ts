@@ -18,8 +18,15 @@ export const createRecord = async (
   return response.data;
 };
 
-export const endRecord = async (id: string) => {
-  const response = await apiClient.patch(`/records/${id}`);
+/**
+ * 記録を終了する。
+ * endedAt を渡すとその時刻で終了扱いにする（オフライン中に終わった記録を後から送るとき用）。
+ */
+export const endRecord = async (id: string, endedAt?: string) => {
+  const response = await apiClient.patch(
+    `/records/${id}`,
+    endedAt ? { endedAt } : undefined,
+  );
 
   return response.data;
 };
@@ -51,6 +58,31 @@ export const addRecordLocation = async (
       longitude,
       recordedAt,
     },
+  );
+
+  return response.data;
+};
+
+/** 座標1点ぶん（一括送信用） */
+export type RecordLocationInput = {
+  latitude: number;
+  longitude: number;
+  /** ISO 8601 */
+  recordedAt: string;
+};
+
+/**
+ * 座標をまとめて送る（POST /records/:id/locations/bulk）。
+ * 端末にためておいた GPS ログを、ネットにつながったときに一括で送るのに使う。
+ * 同じ座標を再送してもサーバー側で二重には入らない。
+ */
+export const addRecordLocations = async (
+  recordId: string,
+  locations: RecordLocationInput[],
+): Promise<{ inserted: number }> => {
+  const response = await apiClient.post<{ inserted: number }>(
+    `/records/${recordId}/locations/bulk`,
+    { locations },
   );
 
   return response.data;

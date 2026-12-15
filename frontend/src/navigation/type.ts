@@ -15,7 +15,13 @@ type RootStackParamList = {
         startLocation?: LatLng;
       }
     | undefined;
-  Confirm: { session: RecordingSession; recordId?: string | null };
+  Confirm: {
+    session: RecordingSession;
+    /** サーバーの記録 ID（オフラインでまだ作れていなければ null） */
+    recordId?: string | null;
+    /** 端末の GPS ログ ID。GPS 記録のときだけ入る */
+    logId?: string | null;
+  };
   /**
    * trip をそのまま渡すか、recordId だけ渡して画面側で取り直すかの2通り。
    * 記録タブからは trip、タイムラインの投稿からは recordId で開く。
