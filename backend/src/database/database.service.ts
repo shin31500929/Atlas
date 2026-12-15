@@ -1,6 +1,8 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Pool } from 'pg';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { Pool, QueryResultRow } from 'pg';
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
@@ -13,16 +15,19 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       throw new Error('DATABASE_URL is not set');
     }
 
+    // ローカルの Postgres で動かすときは DATABASE_SSL=false にする
+    const useSsl = this.configService.get<string>('DATABASE_SSL') !== 'false';
+
     this.pool = new Pool({
       connectionString: databaseUrl,
-      ssl: {
-        rejectUnauthorized: false,
-      },
+      ssl: useSsl ? { rejectUnauthorized: false } : false,
     });
   }
 
   async onModuleInit() {
-    await this.pool.query('SELECT 1');
+    // テーブルが無ければ作る（db/schema.sql は何度実行しても安全）
+    const schemaPath = join(__dirname, '..', '..', 'db', 'schema.sql');
+    await this.pool.query(readFileSync(schemaPath, 'utf8'));
   }
 
   async onModuleDestroy() {
@@ -31,5 +36,13 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   getPool() {
     return this.pool;
+  }
+
+  async query<T extends QueryResultRow>(
+    text: string,
+    params: unknown[] = [],
+  ): Promise<T[]> {
+    const result = await this.pool.query<T>(text, params);
+    return result.rows;
   }
 }
