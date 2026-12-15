@@ -10,8 +10,37 @@ import {
 } from "react-native";
 import { useThemeMode } from "../../theme/ThemeContext";
 
-/** ネイティブのスプラッシュ（app.json）と同じ背景色にして、切り替わりを目立たなくする */
-export const SPLASH_BACKGROUND = { light: "#3A7D7E", dark: "#1F4F50" } as const;
+/**
+ * 画面遷移図のスプラッシュ（空 → 山 → 草原の写真）に寄せたグラデーションの色。
+ * 一番上の色はネイティブのスプラッシュ（app.json）と同じにして、切り替わりを目立たなくする。
+ */
+const GRADIENT_STOPS = {
+  light: ["#2F6E9E", "#6FA6CF", "#8FB7A0", "#3F7A4A", "#24502F"],
+  dark: ["#173A55", "#2F5A78", "#3E6050", "#22432A", "#11281A"],
+} as const;
+
+/** グラデーションを細い帯の重ねで描く（追加のライブラリなしで iOS / Android / Web 共通） */
+const GRADIENT_BANDS = 96;
+
+const hexToRgb = (hex: string) =>
+  [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+const gradientColors = (stops: readonly string[]) =>
+  Array.from({ length: GRADIENT_BANDS }, (_, band) => {
+    const t = (band / (GRADIENT_BANDS - 1)) * (stops.length - 1);
+    const index = Math.min(Math.floor(t), stops.length - 2);
+    const from = hexToRgb(stops[index]);
+    const to = hexToRgb(stops[index + 1]);
+    const [r, g, b] = from.map((value, i) =>
+      Math.round(value + (to[i] - value) * (t - index)),
+    );
+    return `rgb(${r}, ${g}, ${b})`;
+  });
+
+const GRADIENTS = {
+  light: gradientColors(GRADIENT_STOPS.light),
+  dark: gradientColors(GRADIENT_STOPS.dark),
+};
 
 /** ロゴを見せる最低時間 */
 const MIN_VISIBLE_MS = 1200;
@@ -69,19 +98,15 @@ function SplashScreen({ ready, onFinish }: Props) {
 
   return (
     <Animated.View
-      style={[
-        StyleSheet.absoluteFill,
-        styles.container,
-        {
-          backgroundColor: isDark
-            ? SPLASH_BACKGROUND.dark
-            : SPLASH_BACKGROUND.light,
-          opacity,
-        },
-      ]}
+      style={[StyleSheet.absoluteFill, styles.container, { opacity }]}
       accessibilityRole="image"
       accessibilityLabel="Atlas を起動しています"
     >
+      <View style={StyleSheet.absoluteFill}>
+        {(isDark ? GRADIENTS.dark : GRADIENTS.light).map((color, band) => (
+          <View key={band} style={{ flex: 1, backgroundColor: color }} />
+        ))}
+      </View>
       <Animated.View
         style={[
           landscape ? styles.rowContent : styles.columnContent,
@@ -108,9 +133,19 @@ function SplashScreen({ ready, onFinish }: Props) {
             },
           ]}
         >
+          {/* 方位磁針の4つの目盛り（上だけ大きくして北を示す） */}
+          {(["top", "right", "bottom", "left"] as const).map((side) => (
+            <View
+              key={side}
+              style={[
+                styles.tick,
+                tickStyle(side, logoSize, side === "top" ? 1.6 : 1),
+              ]}
+            />
+          ))}
           <MaterialCommunityIcons
-            name="map-marker-path"
-            size={logoSize * 0.55}
+            name="image-filter-hdr"
+            size={logoSize * 0.58}
             color="#FFFFFF"
           />
         </View>
@@ -126,7 +161,7 @@ function SplashScreen({ ready, onFinish }: Props) {
               },
             ]}
           >
-            移動を記録して、旅をシェアしよう
+            Travel Log App
           </Text>
         </View>
       </Animated.View>
@@ -141,6 +176,40 @@ function SplashScreen({ ready, onFinish }: Props) {
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
+
+/** ロゴの円の外側に、辺ごとに小さな三角（目盛り）を置く */
+const tickStyle = (
+  side: "top" | "right" | "bottom" | "left",
+  logoSize: number,
+  scale: number,
+) => {
+  const half = logoSize * 0.07 * scale;
+  const length = logoSize * 0.12 * scale;
+  const offset = -length + 2;
+  const base = {
+    borderLeftWidth: half,
+    borderRightWidth: half,
+    borderBottomWidth: length,
+  };
+  switch (side) {
+    case "top":
+      return { ...base, top: offset, transform: [{ rotate: "0deg" }] };
+    case "bottom":
+      return { ...base, bottom: offset, transform: [{ rotate: "180deg" }] };
+    case "right":
+      return {
+        ...base,
+        right: offset - half + length / 2,
+        transform: [{ rotate: "90deg" }],
+      };
+    case "left":
+      return {
+        ...base,
+        left: offset - half + length / 2,
+        transform: [{ rotate: "-90deg" }],
+      };
+  }
+};
 
 const styles = StyleSheet.create({
   container: {
@@ -158,9 +227,16 @@ const styles = StyleSheet.create({
   logo: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.16)",
-    borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.5)",
+    borderWidth: 4,
+    borderColor: "#FFFFFF",
+  },
+  tick: {
+    position: "absolute",
+    width: 0,
+    height: 0,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    borderBottomColor: "#FFFFFF",
   },
   textPortrait: {
     alignItems: "center",
@@ -173,10 +249,14 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "700",
     letterSpacing: 2,
+    textShadowColor: "rgba(0,0,0,0.25)",
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 6,
   },
   tagline: {
-    color: "rgba(255,255,255,0.85)",
-    marginTop: 6,
+    color: "#FFFFFF",
+    marginTop: 4,
+    letterSpacing: 1,
   },
   indicator: {
     position: "absolute",
