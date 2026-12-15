@@ -50,6 +50,8 @@ type Props = {
   trip?: PostTrip | null;
   /** 移動記録の詳細を開く。記録が辿れる投稿だけ渡される */
   onOpenTrip?: () => void;
+  /** カード全体をタップしたとき（投稿の詳細を開く） */
+  onPress?: () => void;
 };
 
 const PostCard = (props: Props) => {
@@ -65,6 +67,7 @@ const PostCard = (props: Props) => {
 
   return (
     <PaperCard
+      onPress={props.onPress}
       style={{
         backgroundColor: "transparent",
         marginVertical: 4,

@@ -41,6 +41,30 @@ export const getPosts = async ({
   return response.data;
 };
 
+/** 投稿に紐づく移動記録の情報（GET /posts/:id で返る） */
+export type PostRecordSummary = {
+  id: string;
+  title: string;
+  story: string | null;
+  tags: string[];
+  /** ISO 8601 */
+  startedAt: string;
+  endedAt: string | null;
+};
+
+/** GET /posts/:id が返す形。一覧の Post に移動記録の詳細を足したもの */
+export type PostDetail = Post & {
+  record: PostRecordSummary | null;
+};
+
+/** 投稿を1件、詳しく取る（issue #27） */
+export const getPost = async (postId: string): Promise<PostDetail> => {
+  const response = await apiClient.get<PostDetail>(
+    `/posts/${encodeURIComponent(postId)}`,
+  );
+  return response.data;
+};
+
 export const createPost = async (
   content: string,
   imageUri: string | null,

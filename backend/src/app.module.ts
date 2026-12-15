@@ -4,6 +4,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { RecordsModule } from './records/records.module';
 import { PostsModule } from './posts/posts.module';
+import { SearchModule } from './search/search.module';
 import { DatabaseModule } from './database/database.module';
 
 @Module({
@@ -14,6 +15,7 @@ import { DatabaseModule } from './database/database.module';
     DatabaseModule,
     RecordsModule,
     PostsModule,
+    SearchModule,
   ],
   controllers: [AppController],
   providers: [AppService],

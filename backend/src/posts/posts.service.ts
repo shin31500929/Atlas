@@ -23,7 +23,7 @@ export type Post = {
   trip: PostTrip | null;
 };
 
-type PostRow = {
+export type PostRow = {
   id: string;
   content: string;
   image_path: string | null;
@@ -33,10 +33,10 @@ type PostRow = {
   trip: PostTrip | null;
 };
 
-const POST_COLUMNS =
+export const POST_COLUMNS =
   'id, content, image_path, like_count, liked, created_at, trip';
 
-const toPost = (row: PostRow): Post => ({
+export const toPost = (row: PostRow): Post => ({
   id: String(row.id),
   content: row.content,
   imagePath: row.image_path,
@@ -45,6 +45,31 @@ const toPost = (row: PostRow): Post => ({
   createdAt: row.created_at.toISOString(),
   trip: row.trip,
 });
+
+/** 投稿詳細に付ける移動記録の情報（records テーブルから引く） */
+export type PostRecordSummary = {
+  id: string;
+  title: string;
+  story: string | null;
+  tags: string[];
+  startedAt: string;
+  endedAt: string | null;
+};
+
+/** GET /posts/:id が返す形。一覧の Post に、紐づく移動記録の詳細を足したもの */
+export type PostDetail = Post & {
+  /** trip.recordId の記録がまだ残っていれば入る。無ければ null */
+  record: PostRecordSummary | null;
+};
+
+type PostDetailRow = PostRow & {
+  record_id: string | null;
+  record_title: string | null;
+  record_story: string | null;
+  record_tags: string[] | null;
+  record_started_at: Date | null;
+  record_ended_at: Date | null;
+};
 
 export type FindPostsOptions = {
   limit?: number;
@@ -55,9 +80,9 @@ export type FindPostsOptions = {
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
-const isValidId = (id: string) => /^\d+$/.test(id);
+export const isValidId = (id: string) => /^\d+$/.test(id);
 
-const toNonNegativeInt = (input: number, fallback: number) =>
+export const toNonNegativeInt = (input: number, fallback: number) =>
   Number.isInteger(input) && input >= 0 ? input : fallback;
 
 @Injectable()
@@ -92,6 +117,50 @@ export class PostsService {
       params,
     );
     return rows.map(toPost);
+  }
+
+  /**
+   * 投稿を1件、詳しく取る（issue #27）。
+   * 移動記録から投稿されたものは、記録のタイトル・ストーリー・タグも一緒に返す。
+   */
+  async findOne(id: string): Promise<PostDetail> {
+    const [row] = isValidId(id)
+      ? await this.db.query<PostDetailRow>(
+          `SELECT p.id, p.content, p.image_path, p.like_count, p.liked,
+                  p.created_at, p.trip,
+                  r.id AS record_id, r.title AS record_title,
+                  r.story AS record_story, r.tags AS record_tags,
+                  r.started_at AS record_started_at,
+                  r.ended_at AS record_ended_at
+           FROM posts p
+           LEFT JOIN records r
+             ON (p.trip->>'recordId') ~ '^[0-9]+$'
+            AND r.id = (p.trip->>'recordId')::bigint
+           WHERE p.id = $1`,
+          [id],
+        )
+      : [];
+
+    if (!row) {
+      throw new NotFoundException('Post not found');
+    }
+
+    return {
+      ...toPost(row),
+      record:
+        row.record_id !== null && row.record_started_at
+          ? {
+              id: String(row.record_id),
+              title: row.record_title ?? '',
+              story: row.record_story,
+              tags: row.record_tags ?? [],
+              startedAt: row.record_started_at.toISOString(),
+              endedAt: row.record_ended_at
+                ? row.record_ended_at.toISOString()
+                : null,
+            }
+          : null,
+    };
   }
 
   async create(
