@@ -17,7 +17,7 @@ import {
   formatSpeed,
 } from "../screens/recording/utils";
 
-function CalcDiffTime(postedAt: Date) {
+export function CalcDiffTime(postedAt: Date) {
   const options = {
     weekday: "short" as const,
     year: "numeric" as const,
@@ -57,6 +57,8 @@ type Props = {
   trip?: PostTrip | null;
   /** 移動記録の詳細を開く。記録が辿れる投稿だけ渡される */
   onOpenTrip?: () => void;
+  /** カード全体をタップしたとき（投稿の詳細を開く） */
+  onPress?: () => void;
   /** お気に入り（🔖 保存済み）か。onFavorite を渡したときだけ🔖ボタンを出す */
   favorited?: boolean;
   onFavorite?: () => void;
@@ -76,6 +78,7 @@ const PostCard = (props: Props) => {
 
   return (
     <PaperCard
+      onPress={props.onPress}
       style={{
         backgroundColor: "transparent",
         marginVertical: 4,

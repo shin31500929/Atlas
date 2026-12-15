@@ -123,4 +123,92 @@ describe('PostsService', () => {
       ]);
     });
   });
+
+  describe('findOne', () => {
+    const baseRow = {
+      id: 5,
+      content: '海までドライブ',
+      image_path: '/posts/1.jpg',
+      like_count: 2,
+      liked: true,
+      created_at: new Date('2026-12-01T00:00:00Z'),
+      trip: null,
+      user_id: 3,
+      author_username: 'alice',
+      author_name: 'Alice',
+      author_avatar_url: null,
+      record_id: null,
+      record_title: null,
+      record_story: null,
+      record_tags: null,
+      record_started_at: null,
+      record_ended_at: null,
+    };
+
+    it('数字でない id や存在しない id は 404', async () => {
+      await expect(service.findOne('3', 'abc')).rejects.toThrow(
+        'Post not found',
+      );
+      expect(query).not.toHaveBeenCalled();
+
+      await expect(service.findOne('3', '99')).rejects.toThrow(
+        'Post not found',
+      );
+      expect(query).toHaveBeenCalledWith(expect.any(String), ['99']);
+    });
+
+    it('記録の無い投稿は record: null', async () => {
+      query.mockResolvedValueOnce([baseRow]);
+
+      await expect(service.findOne('3', '5')).resolves.toEqual({
+        id: '5',
+        content: '海までドライブ',
+        imagePath: '/posts/1.jpg',
+        likeCount: 2,
+        liked: true,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        trip: null,
+        author: { id: '3', username: 'alice', name: 'Alice', avatarUrl: null },
+        isMine: true,
+        record: null,
+      });
+    });
+
+    it('移動記録から投稿されたものは記録の詳細も返す', async () => {
+      const trip = {
+        recordId: '8',
+        distanceKm: 12.3,
+        maxSpeedKmh: 60,
+        elapsedMs: 600000,
+        startedAt: '2026-12-01T00:00:00.000Z',
+        tags: ['海'],
+      };
+      query.mockResolvedValueOnce([
+        {
+          ...baseRow,
+          trip,
+          record_id: '8',
+          record_title: '江の島',
+          record_story: '晴れていた',
+          record_tags: ['海', 'ドライブ'],
+          record_started_at: new Date('2026-12-01T00:00:00Z'),
+          record_ended_at: new Date('2026-12-01T00:10:00Z'),
+        },
+      ]);
+
+      const detail = await service.findOne('3', '5');
+      expect(detail.trip).toEqual(trip);
+      expect(detail.record).toEqual({
+        id: '8',
+        title: '江の島',
+        story: '晴れていた',
+        tags: ['海', 'ドライブ'],
+        startedAt: '2026-12-01T00:00:00.000Z',
+        endedAt: '2026-12-01T00:10:00.000Z',
+      });
+      const [sql] = query.mock.calls[0] as [string];
+      expect(sql).toContain('LEFT JOIN records r');
+      expect(sql).toContain('LEFT JOIN users u');
+    });
+  });
 });

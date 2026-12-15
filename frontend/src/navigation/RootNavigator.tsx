@@ -5,6 +5,7 @@ import Loading from "../components/Loading";
 import LoginScreen from "../screens/auth/LoginScreen";
 import SignupScreen from "../screens/auth/SignupScreen";
 import PostScreen from "../screens/post/PostScreen";
+import PostDetailScreen from "../screens/detail/PostDetailScreen";
 import ConfirmScreen from "../screens/recording/ConfirmScreen";
 import DestinationSetupScreen from "../screens/recording/DestinationSetupScreen";
 import RecordingMapScreen from "../screens/recording/RecordingMapScreen";
@@ -70,6 +71,11 @@ function RootNavigator() {
         name="RecordingMap"
         component={RecordingMapScreen}
         options={{ title: "記録詳細" }}
+      />
+      <Stack.Screen
+        name="PostDetail"
+        component={PostDetailScreen}
+        options={{ title: "投稿" }}
       />
     </Stack.Navigator>
   );

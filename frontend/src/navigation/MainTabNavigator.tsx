@@ -5,6 +5,7 @@ import HomeScreen from "../screens/home/HomeScreen";
 import PostTabScreen from "../screens/post/PostTabScreen";
 import ProfileScreen from "../screens/profile/ProfileScreen";
 import RecordingTabScreen from "../screens/recording/RecordingTabScreen";
+import SearchScreen from "../screens/search/SearchScreen";
 import type TabParamList from "./TabType";
 
 const Tab = createBottomTabNavigator<TabParamList>();
@@ -26,6 +27,21 @@ function MainTabNavigator() {
           tabBarIcon: ({ focused, color, size }) => (
             <Ionicons
               name={focused ? "home" : "home-outline"}
+              size={size}
+              color={color}
+            />
+          ),
+        }}
+      />
+      <Tab.Screen
+        name="Search"
+        component={SearchScreen}
+        options={{
+          title: "検索",
+          tabBarShowLabel: false,
+          tabBarIcon: ({ focused, color, size }) => (
+            <Ionicons
+              name={focused ? "search" : "search-outline"}
               size={size}
               color={color}
             />

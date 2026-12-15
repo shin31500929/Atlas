@@ -1,3 +1,5 @@
+import type { NavigatorScreenParams } from "@react-navigation/native";
+import type TabParamList from "./TabType";
 import type {
   LatLng,
   RecordingSession,
@@ -7,7 +9,7 @@ import type {
 type RootStackParamList = {
   Login: undefined;
   Signup: undefined;
-  MainTabs: undefined;
+  MainTabs: NavigatorScreenParams<TabParamList> | undefined;
   Post: undefined;
   DestinationSetup: undefined;
   Recording:
@@ -28,6 +30,8 @@ type RootStackParamList = {
    * 記録タブからは trip、タイムラインの投稿からは recordId で開く。
    */
   RecordingMap: { trip?: TripRecord; recordId?: string } | undefined;
+  /** 投稿の詳細（issue #16） */
+  PostDetail: { postId: string };
 };
 
 export default RootStackParamList;

@@ -98,6 +98,9 @@ function HomeScreen({ navigation }: Props) {
                     })
                 : undefined
             }
+            onPress={() =>
+              navigation.navigate("PostDetail", { postId: item.id })
+            }
             onLike={() => void toggleLike(item.id)}
             favorited={favoriteIds.has(item.id)}
             onFavorite={() => void toggleFavorite(item.id)}

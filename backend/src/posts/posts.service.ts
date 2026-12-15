@@ -72,6 +72,38 @@ export const toPost = (row: PostRow, viewerId: string): Post => ({
   isMine: row.user_id != null && String(row.user_id) === viewerId,
 });
 
+/** 投稿詳細に付ける移動記録の情報（records テーブルから引く） */
+export type PostRecordSummary = {
+  id: string;
+  title: string;
+  story: string | null;
+  tags: string[];
+  startedAt: string;
+  endedAt: string | null;
+};
+
+/** GET /posts/:id が返す形。一覧の Post に、紐づく移動記録の詳細を足したもの */
+export type PostDetail = Post & {
+  /** trip.recordId の記録がまだ残っていれば入る。無ければ null */
+  record: PostRecordSummary | null;
+};
+
+type PostDetailRow = PostRow & {
+  record_id: string | null;
+  record_title: string | null;
+  record_story: string | null;
+  record_tags: string[] | null;
+  record_started_at: Date | null;
+  record_ended_at: Date | null;
+};
+
+/** 投稿 → 元の移動記録 を結ぶ JOIN（recordId が数字のときだけ）。検索でも使う */
+export const JOIN_POST_RECORD = `
+  LEFT JOIN records r
+    ON (p.trip->>'recordId') ~ '^[0-9]+$'
+   AND r.id = (p.trip->>'recordId')::bigint
+`;
+
 export type FindPostsOptions = {
   limit?: number;
   offset?: number;
@@ -83,9 +115,9 @@ export type FindPostsOptions = {
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
-const isValidId = (id: string) => /^\d+$/.test(id);
+export const isValidId = (id: string) => /^\d+$/.test(id);
 
-const toNonNegativeInt = (input: number, fallback: number) =>
+export const toNonNegativeInt = (input: number, fallback: number) =>
   Number.isInteger(input) && input >= 0 ? input : fallback;
 
 @Injectable()
@@ -130,6 +162,49 @@ export class PostsService {
       params,
     );
     return rows.map((row) => toPost(row, viewerId));
+  }
+
+  /**
+   * 投稿を1件、詳しく取る（issue #27）。
+   * 移動記録から投稿されたものは、記録のタイトル・ストーリー・タグも一緒に返す。
+   * （投稿された記録は、投稿を見られる人なら誰でも見られる）
+   */
+  async findOne(viewerId: string, id: string): Promise<PostDetail> {
+    const [row] = isValidId(id)
+      ? await this.db.query<PostDetailRow>(
+          `SELECT ${POST_COLUMNS},
+                  r.id AS record_id, r.title AS record_title,
+                  r.story AS record_story, r.tags AS record_tags,
+                  r.started_at AS record_started_at,
+                  r.ended_at AS record_ended_at
+           FROM posts p
+           LEFT JOIN users u ON u.id = p.user_id
+           ${JOIN_POST_RECORD}
+           WHERE p.id = $1`,
+          [id],
+        )
+      : [];
+
+    if (!row) {
+      throw new NotFoundException('Post not found');
+    }
+
+    return {
+      ...toPost(row, viewerId),
+      record:
+        row.record_id !== null && row.record_started_at
+          ? {
+              id: String(row.record_id),
+              title: row.record_title ?? '',
+              story: row.record_story,
+              tags: row.record_tags ?? [],
+              startedAt: row.record_started_at.toISOString(),
+              endedAt: row.record_ended_at
+                ? row.record_ended_at.toISOString()
+                : null,
+            }
+          : null,
+    };
   }
 
   async create(

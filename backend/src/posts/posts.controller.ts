@@ -41,6 +41,12 @@ export class PostsController {
     });
   }
 
+  /** GET /posts/:id 投稿1件の詳細（issue #27） */
+  @Get(':id')
+  findOne(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.postsService.findOne(user.id, id);
+  }
+
   @Post()
   @UseInterceptors(
     FileInterceptor('image', {
