@@ -8,7 +8,10 @@ async function bootstrap() {
 
   app.enableCors();
 
-  app.useStaticAssets(join(__dirname, '..', 'uploads'));
+  // 投稿画像は /posts/<ファイル名> で返す。
+  // redirect: false にしないと、uploads/posts フォルダがあるせいで
+  // GET /posts（投稿一覧 API）が /posts/ へリダイレクトされてしまう
+  app.useStaticAssets(join(__dirname, '..', 'uploads'), { redirect: false });
 
   await app.listen(process.env.PORT ?? 3000, '0.0.0.0');
 }

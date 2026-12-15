@@ -24,6 +24,7 @@ import {
   toApiError,
 } from "../api/client";
 import { clearTrips } from "../screens/recording/storage/tripStorage";
+import { invalidateCached } from "../state/queryCache";
 import { deleteToken, loadToken, saveToken } from "./tokenStorage";
 
 /**
@@ -86,6 +87,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async ({ accessToken, user: nextUser }: AuthResponse) => {
     await saveToken(accessToken);
     setAuthToken(accessToken);
+    // 前のユーザーの一覧や🔖の状態が残らないよう、キャッシュを捨てる
+    invalidateCached();
     await writeCachedUser(nextUser);
     setUser(nextUser);
     setStatus("signedIn");
@@ -93,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     setAuthToken(null);
+    invalidateCached();
     setUser(null);
     setStatus("signedOut");
     await Promise.all([

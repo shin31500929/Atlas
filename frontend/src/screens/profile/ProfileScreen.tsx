@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
+  Pressable,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -22,6 +23,9 @@ import PostCard from "../../components/PostCard";
 import ProfileTabs, { type ProfileTabKey } from "../../navigation/Profiletab";
 import { usePostList } from "../../hooks/usePostList";
 import { useAuth } from "../../auth/AuthContext";
+import ThemeSettingModal from "../../components/ThemeSettingModal";
+import { useAppTheme } from "../../theme/ThemeContext";
+import { toggleFavorite, useFavoriteIds } from "../../state/favorites";
 import {
   listTripRecords,
   summarizeTrips,
@@ -45,13 +49,20 @@ type StatCardProps = {
 };
 
 function StatCard({ label, value, unit }: StatCardProps) {
+  const { colors } = useAppTheme();
+  const muted = { color: colors.textMuted };
+
   return (
-    <CardComponent style={styles.statCard}>
-      <Text style={styles.statLabel}>{label}</Text>
-      <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+    <CardComponent style={[styles.statCard, { borderColor: colors.border }]}>
+      <Text style={[styles.statLabel, muted]}>{label}</Text>
+      <Text
+        style={[styles.statValue, { color: colors.onSurface }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
         {value}
       </Text>
-      <Text style={styles.statUnit}>{unit}</Text>
+      <Text style={[styles.statUnit, muted]}>{unit}</Text>
     </CardComponent>
   );
 }
@@ -59,10 +70,11 @@ function StatCard({ label, value, unit }: StatCardProps) {
 function ProfileScreen({ navigation }: Props) {
   const [tab, setTab] = useState<ProfileTabKey>("Post");
   const [stats, setStats] = useState<TripStats | null>(null);
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
+  const { colors } = useAppTheme();
 
   const { user, logout } = useAuth();
 
-  // 投稿タブは自分の投稿、いいねタブはいいね済みの投稿
   const {
     posts,
     loading,
@@ -72,9 +84,13 @@ function ProfileScreen({ navigation }: Props) {
     reload,
     loadMore,
     toggleLike,
-  } = usePostList(
-    tab === "Like" ? { liked: true } : { mine: true },
-  );
+  } = usePostList({
+    liked: tab === "Like" ? true : undefined,
+    favorites: tab === "Saved",
+    // 投稿タブは自分の投稿だけ
+    mine: tab === "Post",
+  });
+  const favoriteIds = useFavoriteIds();
 
   const confirmLogout = () => {
     const message = "ログアウトしますか？";
@@ -117,8 +133,24 @@ function ProfileScreen({ navigation }: Props) {
       <View style={styles.iconWrap}>
         {/* 画像が無いときはLINE のような人型のデフォルトアイコン */}
         <Iconcomponent size={96} imageUri={user?.avatarUrl ?? undefined} />
-        <Text style={styles.name}>{user?.name ?? ""}</Text>
-        {user ? <Text style={styles.username}>@{user.username}</Text> : null}
+        <Text style={[styles.name, { color: colors.onSurface }]}>
+          {user?.name ?? ""}
+        </Text>
+        {user ? (
+          <Text style={[styles.username, { color: colors.textMuted }]}>
+            @{user.username}
+          </Text>
+        ) : null}
+        <Pressable
+          onPress={confirmLogout}
+          hitSlop={8}
+          accessibilityRole="button"
+          style={styles.logout}
+        >
+          <Text style={[styles.logoutText, { color: colors.textMuted }]}>
+            ログアウト
+          </Text>
+        </Pressable>
       </View>
 
       <View style={styles.statsRow}>
@@ -141,14 +173,22 @@ function ProfileScreen({ navigation }: Props) {
   );
 
   const emptyText =
-    tab === "Like" ? "いいねした投稿はまだありません" : "まだ投稿がありません";
+    tab === "Like"
+      ? "いいねした投稿はまだありません"
+      : tab === "Saved"
+        ? "保存した投稿はまだありません（投稿の🔖で保存できます）"
+        : "まだ投稿がありません";
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <HeaderComponent
         title="プロフィール"
-        iconName="logout"
-        onIconPress={confirmLogout}
+        iconName="theme-light-dark"
+        onIconPress={() => setThemeModalOpen(true)}
+      />
+      <ThemeSettingModal
+        visible={themeModalOpen}
+        onDismiss={() => setThemeModalOpen(false)}
       />
 
       <FlatList
@@ -169,7 +209,9 @@ function ProfileScreen({ navigation }: Props) {
           loading ? (
             <ActivityIndicator style={styles.spacer} color={COLORS.primary} />
           ) : error ? null : (
-            <Text style={styles.empty}>{emptyText}</Text>
+            <Text style={[styles.empty, { color: colors.textMuted }]}>
+              {emptyText}
+            </Text>
           )
         }
         ListFooterComponent={
@@ -196,6 +238,8 @@ function ProfileScreen({ navigation }: Props) {
                   : undefined
               }
               onLike={() => void toggleLike(item.id)}
+              favorited={favoriteIds.has(item.id)}
+              onFavorite={() => void toggleFavorite(item.id)}
             />
           </View>
         )}
@@ -232,6 +276,13 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "700",
     color: COLORS.text,
+  },
+  logout: {
+    marginTop: 8,
+  },
+  logoutText: {
+    fontSize: 12,
+    textDecorationLine: "underline",
   },
   username: {
     marginTop: 2,

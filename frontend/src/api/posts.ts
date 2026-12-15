@@ -1,5 +1,6 @@
 import type { PublicUser } from "./auth";
 import { apiClient } from "./client";
+import { cacheKeys, invalidateCached } from "../state/queryCache";
 
 /** GET /posts が返す1件ぶんの形（backend/src/posts/posts.service.ts の Post と対応） */
 export type Post = {
@@ -73,6 +74,8 @@ export const createPost = async (
   }
 
   const response = await apiClient.post("/posts", formData);
+  // 一覧のキャッシュは古くなったので、次に開いたとき取り直させる
+  invalidateCached(cacheKeys.posts);
 
   return response.data;
 };
@@ -106,6 +109,7 @@ export type PostTrip = {
  */
 export const createTripPost = async (content: string, trip: PostTrip) => {
   const response = await apiClient.post("/posts", { content, trip });
+  invalidateCached(cacheKeys.posts);
 
   return response.data;
 };

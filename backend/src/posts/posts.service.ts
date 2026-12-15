@@ -28,7 +28,7 @@ export type Post = {
   isMine: boolean;
 };
 
-type PostRow = {
+export type PostRow = {
   id: string;
   content: string;
   image_path: string | null;
@@ -42,7 +42,8 @@ type PostRow = {
   author_avatar_url: string | null;
 };
 
-const POST_COLUMNS =
+/** p = posts, u = users（作者）を JOIN したときの SELECT 列 */
+export const POST_COLUMNS =
   'p.id, p.content, p.image_path, p.like_count, p.liked, p.created_at, p.trip, p.user_id, ' +
   'u.username AS author_username, u.name AS author_name, u.avatar_url AS author_avatar_url';
 
@@ -51,7 +52,7 @@ const withAuthor = (statement: string) =>
   `WITH p AS (${statement})
    SELECT ${POST_COLUMNS} FROM p LEFT JOIN users u ON u.id = p.user_id`;
 
-const toPost = (row: PostRow, viewerId: string): Post => ({
+export const toPost = (row: PostRow, viewerId: string): Post => ({
   id: String(row.id),
   content: row.content,
   imagePath: row.image_path,

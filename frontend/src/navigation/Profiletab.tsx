@@ -1,11 +1,12 @@
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { COLORS } from "../screens/recording/constants";
 
-export type ProfileTabKey = "Post" | "Like";
+export type ProfileTabKey = "Post" | "Like" | "Saved";
 
 const TABS: { key: ProfileTabKey; label: string }[] = [
   { key: "Post", label: "投稿" },
   { key: "Like", label: "いいね" },
+  { key: "Saved", label: "保存済み" },
 ];
 
 type Props = {
@@ -13,7 +14,7 @@ type Props = {
   onChange: (tab: ProfileTabKey) => void;
 };
 
-/** プロフィール画面の「投稿 / いいね」切り替えタブ */
+/** プロフィール画面の「投稿 / いいね / 保存済み」切り替えタブ */
 function ProfileTabs({ selected, onChange }: Props) {
   return (
     <View style={styles.row} accessibilityRole="tablist">

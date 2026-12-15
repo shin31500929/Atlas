@@ -6,6 +6,7 @@ import Button from "../../components/Button";
 import type TabParamList from "../../navigation/TabType";
 import { createPost } from "../../api/posts";
 import { COLORS } from "../recording/constants";
+import { useAppTheme } from "../../theme/ThemeContext";
 
 type Props = BottomTabScreenProps<TabParamList, "Post">;
 
@@ -13,10 +14,10 @@ function PostTabScreen({ navigation }: Props) {
   const [content, setContent] = useState("");
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
+  const theme = useAppTheme();
 
   const handlePickImage = async () => {
-    const permission =
-      await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 
     if (!permission.granted) {
       return;
@@ -55,7 +56,9 @@ function PostTabScreen({ navigation }: Props) {
   };
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[styles.container, { backgroundColor: theme.colors.background }]}
+    >
       <TextInput
         value={content}
         onChangeText={setContent}
@@ -123,4 +126,3 @@ const styles = StyleSheet.create({
 });
 
 export default PostTabScreen;
-
