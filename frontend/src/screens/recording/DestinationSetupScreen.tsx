@@ -7,7 +7,12 @@ import Header from "../../components/Header";
 import Button from "../../components/Button";
 import type RootStackParamList from "../../navigation/type";
 import DestinationSetupMap from "./components/DestinationSetupMap";
-import { COLORS, DEFAULT_TOKYO, isInJapan } from "./constants";
+import {
+  COLORS,
+  DEFAULT_TOKYO,
+  DEMO_PRESENTATION,
+  isInJapan,
+} from "./constants";
 import type { LatLng } from "./types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "DestinationSetup">;
@@ -123,7 +128,9 @@ function DestinationSetupScreen({ navigation }: Props) {
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <Text style={styles.hint}>
           {destination
-            ? "赤いピンが目的地です。記録開始後、現在地から 1 m/s で直線移動して保存します。"
+            ? DEMO_PRESENTATION
+              ? "赤いピンが目的地です。記録開始後、現在地から 1 m/s で直線移動して保存します。"
+              : "赤いピンが目的地です。記録開始時に周辺の地図を保存するので、圏外でも記録できます。"
             : "地図をタップして、赤いピンを目的地に立ててください"}
         </Text>
         <Button

@@ -44,6 +44,12 @@ const LOCATION_COLUMNS = 'id, record_id, latitude, longitude, recorded_at';
 /** DB の id は数字だけ。端末で作った仮 id などは DB に投げずに「無い」扱いにする */
 const isValidId = (id: string) => /^\d+$/.test(id);
 
+/** 一括追加で1回に受け付ける座標の最大数 */
+export const MAX_BULK_LOCATIONS = 1000;
+
+const isValidDate = (value: unknown): value is string =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value));
+
 const toRecord = (row: RecordRow): RecordData => ({
   id: String(row.id),
   title: row.title,
@@ -83,16 +89,19 @@ export class RecordsService {
     return toRecord(row);
   }
 
-  async end(id: string) {
+  async end(id: string, endedAt: string | null = null) {
     if (!isValidId(id)) {
       return null;
     }
 
+    // endedAt が来なければ今の時刻。日時として読めない値も今の時刻にする
+    const endedAtValue = endedAt && isValidDate(endedAt) ? endedAt : null;
+
     const [row] = await this.db.query<RecordRow>(
-      `UPDATE records SET ended_at = now()
+      `UPDATE records SET ended_at = COALESCE($2::timestamptz, now())
        WHERE id = $1
        RETURNING ${RECORD_COLUMNS}`,
-      [id],
+      [id, endedAtValue],
     );
     return row ? toRecord(row) : null;
   }
@@ -146,6 +155,70 @@ export class RecordsService {
       [recordId, data.latitude, data.longitude, data.recordedAt],
     );
     return row ? toLocation(row) : null;
+  }
+
+  /**
+   * 座標をまとめて追加する（オフラインでためたGPSログの一括送信用）。
+   *
+   * 通信が途中で切れて同じ座標が再送されても二重に入らないよう、
+   * 同じ記録・同じ時刻・同じ緯度経度の行が既にあればスキップする。
+   * 記録が無ければ何も入らない。
+   */
+  async addLocations(
+    recordId: string,
+    locations: {
+      latitude: number;
+      longitude: number;
+      recordedAt: string;
+    }[],
+  ): Promise<{ inserted: number }> {
+    if (!isValidId(recordId) || !Array.isArray(locations)) {
+      return { inserted: 0 };
+    }
+
+    const valid = locations
+      .slice(0, MAX_BULK_LOCATIONS)
+      .filter(
+        (location) =>
+          location != null &&
+          Number.isFinite(Number(location.latitude)) &&
+          Number.isFinite(Number(location.longitude)) &&
+          Math.abs(Number(location.latitude)) <= 90 &&
+          Math.abs(Number(location.longitude)) <= 180 &&
+          isValidDate(location.recordedAt),
+      );
+
+    if (valid.length === 0) {
+      return { inserted: 0 };
+    }
+
+    const rows = await this.db.query<{ id: string }>(
+      `INSERT INTO record_locations (record_id, latitude, longitude, recorded_at)
+       SELECT r.id, p.latitude, p.longitude, p.recorded_at
+       FROM records r
+       CROSS JOIN (
+         SELECT DISTINCT latitude, longitude, recorded_at
+         FROM unnest($2::float8[], $3::float8[], $4::timestamptz[])
+           AS u (latitude, longitude, recorded_at)
+       ) p
+       WHERE r.id = $1
+         AND NOT EXISTS (
+           SELECT 1 FROM record_locations l
+           WHERE l.record_id = r.id
+             AND l.recorded_at = p.recorded_at
+             AND l.latitude = p.latitude
+             AND l.longitude = p.longitude
+         )
+       RETURNING id`,
+      [
+        recordId,
+        valid.map((location) => Number(location.latitude)),
+        valid.map((location) => Number(location.longitude)),
+        valid.map((location) => location.recordedAt),
+      ],
+    );
+
+    return { inserted: rows.length };
   }
 
   async findLocations(recordId: string) {

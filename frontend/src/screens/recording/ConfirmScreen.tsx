@@ -16,6 +16,12 @@ import { saveTrip } from "./storage/tripStorage";
 import { updateRecordDetails } from "../../api/records";
 import { createTripPost } from "../../api/posts";
 import { formatDistance } from "./utils";
+import {
+  confirmGpsLog,
+  countUnsentPoints,
+  getGpsLog,
+} from "./offline/gpsLogStore";
+import { isGpsLogFullySynced, syncGpsLogs } from "./offline/gpsLogSync";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Confirm">;
 
@@ -66,7 +72,7 @@ function normalizeTag(raw: string): string | null {
 }
 
 function ConfirmScreen({ navigation, route }: Props) {
-  const { session, recordId } = route.params;
+  const { session, recordId, logId } = route.params;
   const [saving, setSaving] = useState(false);
   const [posted, setPosted] = useState(false);
   const [dialog, setDialog] = useState<DialogState | null>(null);
@@ -146,13 +152,82 @@ function ConfirmScreen({ navigation, route }: Props) {
     // タイムラインへの投稿だけ失敗しても、記録自体は保存済みにする
     let timelineFailed = false;
 
+    const details = {
+      story: finalStory.length > 0 ? finalStory : null,
+      tags: finalTags,
+    };
+    const postContent =
+      finalStory.length > 0
+        ? finalStory
+        : `${formatDistance(session.distanceKm)} km の移動を記録しました`;
+    const postTrip = {
+      distanceKm: session.distanceKm,
+      maxSpeedKmh: session.maxSpeedKmh,
+      elapsedMs: session.elapsedMs,
+      startedAt,
+      tags: finalTags,
+    };
+    const tripToSave = {
+      startLocation: {
+        latitude: startLocation.latitude,
+        longitude: startLocation.longitude,
+      },
+      goalLocation: {
+        latitude: goalLocation.latitude,
+        longitude: goalLocation.longitude,
+      },
+      startedAt,
+      endedAt,
+      distanceKm: session.distanceKm,
+      maxSpeedKmh: session.maxSpeedKmh,
+      elapsedMs: session.elapsedMs,
+      route: session.route,
+      story: details.story ?? undefined,
+      tags: finalTags,
+    };
+
     try {
+      // GPS で記録したもの: 端末のログに確定内容を持たせて、送れるところまで送る。
+      // オフラインなら端末に残り、ネットにつながったら自動で送られる
+      if (logId) {
+        const log = await confirmGpsLog(
+          logId,
+          details,
+          shareToTimeline
+            ? { content: postContent, trip: postTrip }
+            : null,
+        );
+
+        if (log) {
+          // サーバーの記録がまだ無ければ端末の ID で保存し、送れた時点で付け替える
+          await saveTrip({ ...tripToSave, id: log.serverId ?? logId });
+          await syncGpsLogs().catch(() => undefined);
+
+          const after = await getGpsLog(logId);
+          const synced =
+            isGpsLogFullySynced(after) &&
+            (after === null || (await countUnsentPoints(logId)) === 0);
+
+          submittedRef.current = true;
+          setPosted(true);
+          setDialog({
+            title: "記録に保存しました",
+            message: synced
+              ? shareToTimeline
+                ? "GPSログ・ストーリー・タグをサーバーに保存し、タイムラインにも投稿しました。"
+                : "GPSログ・ストーリー・タグをサーバーに保存しました。"
+              : "いまはサーバーに送れないため、端末に保存しました。\nネットにつながったら自動でサーバーの記録に書き足します" +
+                (shareToTimeline ? "（タイムラインへの投稿もそのときに行います）。" : "。"),
+            goHomeOnClose: true,
+          });
+          return;
+        }
+        // ログがもう端末に無い（送り終えて片付いた）ときは、下のふつうの保存に進む
+      }
+
       if (recordId) {
         try {
-          await updateRecordDetails(recordId, {
-            story: finalStory.length > 0 ? finalStory : null,
-            tags: finalTags,
-          });
+          await updateRecordDetails(recordId, details);
         } catch (error) {
           backendFailed = true;
           console.error("ストーリー/タグ保存エラー:", error);
@@ -162,40 +237,16 @@ function ConfirmScreen({ navigation, route }: Props) {
       await saveTrip({
         // サーバーの記録IDをそのまま使う。
         // 別IDを振ると、同じ移動がサーバー側とキャッシュ側で別物として扱われる。
+        ...tripToSave,
         id: recordId ?? undefined,
-        startLocation: {
-          latitude: startLocation.latitude,
-          longitude: startLocation.longitude,
-        },
-        goalLocation: {
-          latitude: goalLocation.latitude,
-          longitude: goalLocation.longitude,
-        },
-        startedAt,
-        endedAt,
-        distanceKm: session.distanceKm,
-        maxSpeedKmh: session.maxSpeedKmh,
-        elapsedMs: session.elapsedMs,
-        route: session.route,
-        story: finalStory.length > 0 ? finalStory : undefined,
-        tags: finalTags,
       });
 
       if (shareToTimeline) {
         try {
-          await createTripPost(
-            finalStory.length > 0
-              ? finalStory
-              : `${formatDistance(session.distanceKm)} km の移動を記録しました`,
-            {
-              recordId: recordId ?? null,
-              distanceKm: session.distanceKm,
-              maxSpeedKmh: session.maxSpeedKmh,
-              elapsedMs: session.elapsedMs,
-              startedAt,
-              tags: finalTags,
-            },
-          );
+          await createTripPost(postContent, {
+            ...postTrip,
+            recordId: recordId ?? null,
+          });
         } catch (error) {
           timelineFailed = true;
           console.error("タイムラインへの投稿エラー:", error);

@@ -3,6 +3,9 @@ import { View, Text, StyleSheet } from "react-native";
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from "react-native-maps";
 import type { GeoPoint, LatLng } from "../types";
 import { COLORS } from "../constants";
+import { useNetworkState } from "expo-network";
+import { isOnline } from "../offline/gpsLogSync";
+import OfflineTileLayer, { OfflineTileAttribution } from "./OfflineTileLayer";
 
 type RecordingMapProps = {
   route: GeoPoint[];
@@ -65,6 +68,8 @@ function buildSafeRegion(points: LatLng[]) {
 
 function RecordingMap({ route, goalLocation }: RecordingMapProps) {
   const mapRef = useRef<MapView>(null);
+  // オフラインのときは、端末に保存しておいた地図を重ねる
+  const offline = !isOnline(useNetworkState());
 
   const coordinates = useMemo(
     () =>
@@ -119,6 +124,7 @@ function RecordingMap({ route, goalLocation }: RecordingMapProps) {
         rotateEnabled={false}
         pitchEnabled={false}
       >
+        <OfflineTileLayer visible={offline} />
         {coordinates.length > 1 ? (
           <Polyline
             coordinates={coordinates}
@@ -135,6 +141,7 @@ function RecordingMap({ route, goalLocation }: RecordingMapProps) {
           <Marker coordinate={end} pinColor="red" title="終点" />
         ) : null}
       </MapView>
+      <OfflineTileAttribution visible={offline} />
     </View>
   );
 }
