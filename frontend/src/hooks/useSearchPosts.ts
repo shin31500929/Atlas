@@ -7,6 +7,7 @@ import {
   type SearchMatch,
   type SearchScope,
 } from "../api/search";
+import { syncFavoritesFor } from "../state/favorites";
 
 /** 入力が止まってから検索するまでの時間 */
 export const SEARCH_DEBOUNCE_MS = 350;
@@ -66,6 +67,7 @@ export function useSearchPosts(
         });
         if (current !== generation.current) return;
         setResults(page);
+        void syncFavoritesFor(page.map((post) => post.id));
         offsetRef.current = page.length;
         setHasMore(page.length === SEARCH_PAGE_SIZE);
         setSearchedQuery(q);
@@ -111,6 +113,7 @@ export function useSearchPosts(
         const seen = new Set(prev.map((post) => post.id));
         return [...prev, ...page.filter((post) => !seen.has(post.id))];
       });
+      void syncFavoritesFor(page.map((post) => post.id));
       offsetRef.current += page.length;
       setHasMore(page.length === SEARCH_PAGE_SIZE);
     } catch (e) {

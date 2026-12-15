@@ -29,28 +29,36 @@ describe('PostsService', () => {
 
   describe('findAll', () => {
     it('既定では20件・先頭から、新しい順で取得する', async () => {
-      await service.findAll();
+      await service.findAll('3');
 
       const [sql, params] = query.mock.calls[0] as [string, unknown[]];
-      expect(sql).toContain('ORDER BY created_at DESC, id DESC');
+      expect(sql).toContain('ORDER BY p.created_at DESC, p.id DESC');
       expect(sql).not.toContain('WHERE');
       expect(params).toEqual([20, 0]);
     });
 
     it('limit は100件までに抑え、不正な値は既定値に戻す', async () => {
-      await service.findAll({ limit: 1000, offset: 40 });
+      await service.findAll('3', { limit: 1000, offset: 40 });
       expect(query).toHaveBeenNthCalledWith(1, expect.any(String), [100, 40]);
 
-      await service.findAll({ limit: Number.NaN, offset: -1 });
+      await service.findAll('3', { limit: Number.NaN, offset: -1 });
       expect(query).toHaveBeenNthCalledWith(2, expect.any(String), [20, 0]);
     });
 
     it('liked を指定するとその条件で絞り込む', async () => {
-      await service.findAll({ limit: 10, liked: true });
+      await service.findAll('3', { limit: 10, liked: true });
 
       const [sql, params] = query.mock.calls[0] as [string, unknown[]];
-      expect(sql).toContain('WHERE liked = $3');
+      expect(sql).toContain('WHERE p.liked = $3');
       expect(params).toEqual([10, 0, true]);
+    });
+
+    it('mine: true でログイン中のユーザーの投稿だけに絞る', async () => {
+      await service.findAll('3', { liked: true, mine: true });
+
+      const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('WHERE p.liked = $3 AND p.user_id = $4');
+      expect(params).toEqual([20, 0, true, '3']);
     });
 
     it('行を API の形に変換して返す', async () => {
@@ -64,10 +72,27 @@ describe('PostsService', () => {
           liked: true,
           created_at: createdAt,
           trip: null,
+          user_id: 3,
+          author_username: 'alice',
+          author_name: 'Alice',
+          author_avatar_url: null,
+        },
+        {
+          id: 6,
+          content: 'old',
+          image_path: null,
+          like_count: 0,
+          liked: false,
+          created_at: createdAt,
+          trip: null,
+          user_id: null,
+          author_username: null,
+          author_name: null,
+          author_avatar_url: null,
         },
       ]);
 
-      await expect(service.findAll()).resolves.toEqual([
+      await expect(service.findAll('3')).resolves.toEqual([
         {
           id: '7',
           content: 'hello',
@@ -76,6 +101,24 @@ describe('PostsService', () => {
           liked: true,
           createdAt: createdAt.toISOString(),
           trip: null,
+          author: {
+            id: '3',
+            username: 'alice',
+            name: 'Alice',
+            avatarUrl: null,
+          },
+          isMine: true,
+        },
+        {
+          id: '6',
+          content: 'old',
+          imagePath: null,
+          likeCount: 0,
+          liked: false,
+          createdAt: createdAt.toISOString(),
+          trip: null,
+          author: null,
+          isMine: false,
         },
       ]);
     });
@@ -90,6 +133,10 @@ describe('PostsService', () => {
       liked: true,
       created_at: new Date('2026-12-01T00:00:00Z'),
       trip: null,
+      user_id: 3,
+      author_username: 'alice',
+      author_name: 'Alice',
+      author_avatar_url: null,
       record_id: null,
       record_title: null,
       record_story: null,
@@ -99,17 +146,21 @@ describe('PostsService', () => {
     };
 
     it('数字でない id や存在しない id は 404', async () => {
-      await expect(service.findOne('abc')).rejects.toThrow('Post not found');
+      await expect(service.findOne('3', 'abc')).rejects.toThrow(
+        'Post not found',
+      );
       expect(query).not.toHaveBeenCalled();
 
-      await expect(service.findOne('99')).rejects.toThrow('Post not found');
+      await expect(service.findOne('3', '99')).rejects.toThrow(
+        'Post not found',
+      );
       expect(query).toHaveBeenCalledWith(expect.any(String), ['99']);
     });
 
     it('記録の無い投稿は record: null', async () => {
       query.mockResolvedValueOnce([baseRow]);
 
-      await expect(service.findOne('5')).resolves.toEqual({
+      await expect(service.findOne('3', '5')).resolves.toEqual({
         id: '5',
         content: '海までドライブ',
         imagePath: '/posts/1.jpg',
@@ -117,6 +168,8 @@ describe('PostsService', () => {
         liked: true,
         createdAt: '2026-12-01T00:00:00.000Z',
         trip: null,
+        author: { id: '3', username: 'alice', name: 'Alice', avatarUrl: null },
+        isMine: true,
         record: null,
       });
     });
@@ -143,7 +196,7 @@ describe('PostsService', () => {
         },
       ]);
 
-      const detail = await service.findOne('5');
+      const detail = await service.findOne('3', '5');
       expect(detail.trip).toEqual(trip);
       expect(detail.record).toEqual({
         id: '8',
@@ -155,6 +208,7 @@ describe('PostsService', () => {
       });
       const [sql] = query.mock.calls[0] as [string];
       expect(sql).toContain('LEFT JOIN records r');
+      expect(sql).toContain('LEFT JOIN users u');
     });
   });
 });

@@ -11,18 +11,18 @@ import {
   View,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Chip } from "react-native-paper";
+import { Avatar, Chip } from "react-native-paper";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import PostCard from "../../components/PostCard";
 import SearchBar from "../../components/SearchBar";
 import { useSearchPosts } from "../../hooks/useSearchPosts";
-import {
-  searchTags,
-  type SearchScope,
-  type TagCount,
-} from "../../api/search";
+import { useSearchUsers } from "../../hooks/useSearchUsers";
+import type { PublicUser } from "../../api/auth";
+import { toggleFavorite, useFavoriteIds } from "../../state/favorites";
+import { API_URL } from "../../api/client";
+import { searchTags, type SearchScope, type TagCount } from "../../api/search";
 import type RootStackParamList from "../../navigation/type";
 import type TabParamList from "../../navigation/TabType";
 import { COLORS } from "../recording/constants";
@@ -44,17 +44,21 @@ const CONTENT_MAX_WIDTH = 720;
  * - 何も入れていないときは「ユーザー検索 / タグ検索 / 地名検索」の入口を出す
  *   - タグ検索: タグだけを探す。よく使われているタグも出す
  *   - 地名検索: 移動記録のタイトル・ストーリーだけを探す
- *   - ユーザー検索: ログイン機能（users テーブル）ができてから使えるようにする
+ *   - ユーザー検索: ユーザー名・名前で探す。タップでその人の投稿を出す
  * - 「#タグ」と打ってもタグ検索になる
  * - 結果をタップすると投稿の詳細（PostDetail）へ
  */
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
+/** 画面の検索モード（ユーザー検索は投稿ではなくユーザーを探す） */
+type Mode = "all" | "tag" | "place" | "user";
+
 const SCOPE_INFO: Record<
-  Exclude<SearchScope, "all">,
+  Exclude<Mode, "all">,
   { label: string; placeholder: string }
 > = {
+  user: { label: "ユーザー検索", placeholder: "ユーザー名・名前を入力" },
   tag: { label: "タグ検索", placeholder: "タグを入力（例：ドライブ）" },
   place: { label: "地名検索", placeholder: "地名を入力（例：江の島）" },
 };
@@ -102,10 +106,23 @@ function SearchScreen({ navigation, route }: Props) {
   const width = layoutWidth ?? windowWidth;
   const [query, setQuery] = useState("");
   const [exact, setExact] = useState(false);
-  const [scope, setScope] = useState<SearchScope>("all");
+  const [mode, setMode] = useState<Mode>("all");
+  // ユーザー検索の結果から選んだ人。選ぶとその人の投稿を出す
+  const [author, setAuthor] = useState<PublicUser | null>(null);
   const inputRef = useRef<TextInput>(null);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [tagsError, setTagsError] = useState(false);
+  const favoriteIds = useFavoriteIds();
+
+  const match = exact ? "exact" : "partial";
+  const searchingUsers = mode === "user" && !author;
+  const scope: SearchScope = author
+    ? "author"
+    : mode === "user"
+      ? "all"
+      : mode;
+  // 投稿検索に渡す語。ユーザーを探している間は投稿は探さない
+  const postsQuery = author ? author.username : searchingUsers ? "" : query;
 
   const {
     results,
@@ -117,20 +134,22 @@ function SearchScreen({ navigation, route }: Props) {
     searchNow,
     loadMore,
     toggleLike,
-  } = useSearchPosts(query, exact ? "exact" : "partial", scope);
+  } = useSearchPosts(postsQuery, match, scope);
+  const userSearch = useSearchUsers(query, match, searchingUsers);
 
-  // 詳細画面のタグから開かれたときは、その語で検索する
+  // 詳細画面のタグから開かれたときは、そのタグで検索する
   const initialQuery = route.params?.q;
   useEffect(() => {
     if (initialQuery) {
       const isTag = initialQuery.startsWith("#");
-      setScope(isTag ? "tag" : "all");
+      setAuthor(null);
+      setMode(isTag ? "tag" : "all");
       setQuery(isTag ? initialQuery.replace(/^#+/, "") : initialQuery);
       navigation.setParams({ q: undefined });
     }
   }, [initialQuery, navigation]);
 
-  // よく使われているタグ（入力が空のときの候補）
+  // よく使われているタグ（タグ検索で入力が空のときの候補）
   useEffect(() => {
     let cancelled = false;
     searchTags()
@@ -152,22 +171,36 @@ function SearchScreen({ navigation, route }: Props) {
     width >= 600 ? 24 : 12,
     (width - maxWidth) / 2,
   );
-  const hasQuery = query.trim().replace(/^#+/, "").length > 0;
+  const hasQuery = postsQuery.trim().replace(/^#+/, "").length > 0;
+  const hasUserQuery = query.trim().replace(/^@+/, "").length > 0;
 
   const searchTag = (tag: string) => {
     Keyboard.dismiss();
-    setScope("tag");
+    setAuthor(null);
+    setMode("tag");
     setQuery(tag);
   };
 
-  const chooseScope = (next: SearchScope) => {
-    setScope(next);
-    // 地名・タグ検索を選んだら、すぐ打てるようにする
+  const chooseMode = (next: Mode) => {
+    setAuthor(null);
+    setMode(next);
+    // ユーザー・地名・タグ検索を選んだら、すぐ打てるようにする
     if (next !== "all") inputRef.current?.focus();
   };
 
   const placeholder =
-    scope === "all" ? "検索キーワードを入力" : SCOPE_INFO[scope].placeholder;
+    mode === "all" ? "検索キーワードを入力" : SCOPE_INFO[mode].placeholder;
+  const busy = searchingUsers ? userSearch.loading : loading;
+  const shownError = searchingUsers ? userSearch.error : error;
+
+  let countText: string | null = null;
+  if (searchingUsers) {
+    if (hasUserQuery && userSearch.searchedQuery && !busy && !shownError) {
+      countText = `「${userSearch.searchedQuery}」のユーザー ${userSearch.users.length}件`;
+    }
+  } else if (!author && hasQuery && searchedQuery && !busy && !shownError) {
+    countText = `「${searchedQuery}」の検索結果 ${results.length}${hasMore ? "+" : ""}件`;
+  }
 
   const header = (
     <View style={styles.controls}>
@@ -178,38 +211,49 @@ function SearchScreen({ navigation, route }: Props) {
         onSubmit={() => void searchNow()}
         onClear={() => setQuery("")}
         placeholder={placeholder}
-        loading={loading}
+        loading={busy}
       />
       <View style={styles.filterRow}>
-        {scope !== "all" ? (
+        {mode !== "all" ? (
           <Chip
             selected
-            onClose={() => setScope("all")}
+            onClose={() => chooseMode("all")}
             compact
             style={[styles.chip, styles.chipSelected]}
             textStyle={styles.chipText}
           >
-            {SCOPE_INFO[scope].label}
+            {SCOPE_INFO[mode].label}
           </Chip>
         ) : null}
-        <Chip
-          selected={exact}
-          showSelectedCheck
-          onPress={() => setExact((value) => !value)}
-          compact
-          style={[styles.chip, exact && styles.chipSelected]}
-          textStyle={styles.chipText}
-        >
-          完全一致
-        </Chip>
-        {hasQuery && searchedQuery && !loading && !error ? (
+        {author ? (
+          <Chip
+            selected
+            onClose={() => setAuthor(null)}
+            compact
+            style={[styles.chip, styles.chipSelected]}
+            textStyle={styles.chipText}
+          >
+            @{author.username} の投稿
+          </Chip>
+        ) : (
+          <Chip
+            selected={exact}
+            showSelectedCheck
+            onPress={() => setExact((value) => !value)}
+            compact
+            style={[styles.chip, exact && styles.chipSelected]}
+            textStyle={styles.chipText}
+          >
+            完全一致
+          </Chip>
+        )}
+        {countText ? (
           <Text style={styles.count} numberOfLines={1}>
-            「{searchedQuery}」の検索結果 {results.length}
-            {hasMore ? "+" : ""}件
+            {countText}
           </Text>
         ) : null}
       </View>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {shownError ? <Text style={styles.error}>{shownError}</Text> : null}
     </View>
   );
 
@@ -242,9 +286,13 @@ function SearchScreen({ navigation, route }: Props) {
 
   // 何も入れていないときに出すもの
   const idle =
-    scope === "tag" ? (
+    mode === "tag" ? (
       popularTags
-    ) : scope === "place" ? (
+    ) : mode === "user" ? (
+      <Text style={[styles.hint, styles.suggestions]}>
+        ユーザー名（@の後ろ）や名前で探せます。タップするとその人の投稿を表示します。
+      </Text>
+    ) : mode === "place" ? (
       <Text style={[styles.hint, styles.suggestions]}>
         移動記録のタイトルやストーリーに入っている地名から投稿を探します。
       </Text>
@@ -253,89 +301,160 @@ function SearchScreen({ navigation, route }: Props) {
         <ModeCard
           icon="person-outline"
           title="ユーザー検索"
-          description="ログイン機能のあとで使えるようになります"
-          disabled
+          description="ユーザーを検索します"
+          onPress={() => chooseMode("user")}
         />
         <ModeCard
           icon="pricetag-outline"
           title="タグ検索"
           description="タグから投稿を探します"
-          onPress={() => chooseScope("tag")}
+          onPress={() => chooseMode("tag")}
         />
         <ModeCard
           icon="location-outline"
           title="地名検索"
           description="地名から投稿を探します"
-          onPress={() => chooseScope("place")}
+          onPress={() => chooseMode("place")}
         />
       </View>
     );
+
+  const listPadding = [
+    styles.listContent,
+    { paddingHorizontal: horizontalPadding },
+  ];
+
+  const userList = (
+    <FlatList
+      data={hasUserQuery ? userSearch.users : []}
+      keyExtractor={(user) => user.id}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={listPadding}
+      ListEmptyComponent={
+        !hasUserQuery ? (
+          idle
+        ) : userSearch.loading || userSearch.error ? null : (
+          <Text style={styles.empty}>
+            {userSearch.searchedQuery ? "ユーザーが見つかりませんでした" : ""}
+          </Text>
+        )
+      }
+      renderItem={({ item: user }) => (
+        <Pressable
+          onPress={() => {
+            Keyboard.dismiss();
+            setAuthor(user);
+          }}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.userRow,
+            pressed && styles.modeCardPressed,
+          ]}
+        >
+          {user.avatarUrl ? (
+            <Avatar.Image
+              size={44}
+              source={{
+                uri: user.avatarUrl.startsWith("http")
+                  ? user.avatarUrl
+                  : `${API_URL}${user.avatarUrl}`,
+              }}
+            />
+          ) : (
+            <Avatar.Text
+              size={44}
+              label={(user.name || user.username).slice(0, 1)}
+              color={COLORS.white}
+              style={{ backgroundColor: COLORS.primary }}
+            />
+          )}
+          <View style={styles.modeText}>
+            <Text style={styles.modeTitle}>{user.name}</Text>
+            <Text style={styles.modeDescription}>@{user.username}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.border} />
+        </Pressable>
+      )}
+    />
+  );
+
+  const postList = (
+    <FlatList
+      key={columns}
+      numColumns={columns}
+      data={hasQuery ? results : []}
+      keyExtractor={(item) => item.id}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={listPadding}
+      columnWrapperStyle={columns > 1 ? styles.columnWrapper : undefined}
+      onEndReached={() => void loadMore()}
+      onEndReachedThreshold={0.5}
+      ListEmptyComponent={
+        !hasQuery ? (
+          idle
+        ) : loading || error ? null : (
+          <Text style={styles.empty}>
+            {author
+              ? "まだ投稿がありません"
+              : searchedQuery
+                ? "見つかりませんでした。別のことばで試してください"
+                : ""}
+          </Text>
+        )
+      }
+      ListFooterComponent={
+        loadingMore ? (
+          <ActivityIndicator style={styles.footer} color={COLORS.primary} />
+        ) : null
+      }
+      renderItem={({ item }) => (
+        <View style={columns > 1 ? styles.gridItem : undefined}>
+          <PostCard
+            userId={item.author?.name ?? "ゲスト"}
+            content={item.content}
+            postedAt={new Date(item.createdAt)}
+            postedImage={item.imagePath}
+            likeCount={item.likeCount}
+            liked={item.liked}
+            trip={item.trip}
+            onOpenTrip={
+              item.trip?.recordId
+                ? () =>
+                    navigation.navigate("RecordingMap", {
+                      recordId: item.trip?.recordId ?? undefined,
+                    })
+                : undefined
+            }
+            onPress={() =>
+              navigation.navigate("PostDetail", { postId: item.id })
+            }
+            onLike={() => void toggleLike(item.id)}
+            favorited={favoriteIds.has(item.id)}
+            onFavorite={() => void toggleFavorite(item.id)}
+          />
+        </View>
+      )}
+    />
+  );
 
   return (
     <View
       style={styles.container}
       onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}
     >
-      <FlatList
-        key={columns}
-        numColumns={columns}
-        data={hasQuery ? results : []}
-        keyExtractor={(item) => item.id}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={[
-          styles.listContent,
-          { paddingHorizontal: horizontalPadding },
-        ]}
-        columnWrapperStyle={columns > 1 ? styles.columnWrapper : undefined}
-        onEndReached={() => void loadMore()}
-        onEndReachedThreshold={0.5}
-        ListHeaderComponent={header}
-        ListEmptyComponent={
-          !hasQuery ? (
-            idle
-          ) : loading || error ? null : (
-            <Text style={styles.empty}>
-              {searchedQuery
-                ? "見つかりませんでした。別のことばで試してください"
-                : ""}
-            </Text>
-          )
-        }
-        ListFooterComponent={
-          loadingMore ? (
-            <ActivityIndicator style={styles.footer} color={COLORS.primary} />
-          ) : null
-        }
-        renderItem={({ item }) => (
-          <View style={columns > 1 ? styles.gridItem : undefined}>
-            <PostCard
-              userId="user"
-              content={item.content}
-              postedAt={new Date(item.createdAt)}
-              postedImage={item.imagePath}
-              likeCount={item.likeCount}
-              liked={item.liked}
-              trip={item.trip}
-              onOpenTrip={
-                item.trip?.recordId
-                  ? () =>
-                      navigation.navigate("RecordingMap", {
-                        recordId: item.trip?.recordId ?? undefined,
-                      })
-                  : undefined
-              }
-              onPress={() =>
-                navigation.navigate("PostDetail", { postId: item.id })
-              }
-              onLike={() => void toggleLike(item.id)}
-            />
-          </View>
-        )}
-      />
+      {/* 検索バーはリストの外に置く（モードを切り替えてもキーボードが閉じないように） */}
+      <View
+        style={[styles.controlsOuter, { paddingHorizontal: horizontalPadding }]}
+      >
+        {header}
+      </View>
+      {searchingUsers ? userList : postList}
     </View>
   );
 }
+
 
 const styles = StyleSheet.create({
   container: {
@@ -343,12 +462,15 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
   },
   listContent: {
-    paddingTop: 12,
+    paddingTop: 4,
     paddingBottom: 24,
   },
   controls: {
     gap: 10,
-    marginBottom: 8,
+  },
+  controlsOuter: {
+    paddingTop: 12,
+    paddingBottom: 8,
   },
   filterRow: {
     flexDirection: "row",
@@ -394,6 +516,14 @@ const styles = StyleSheet.create({
     borderColor: "#E3E9E6",
     borderRadius: 14,
     backgroundColor: COLORS.white,
+  },
+  userRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderRadius: 12,
   },
   modeCardPressed: {
     backgroundColor: "#F1F4F2",

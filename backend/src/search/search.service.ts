@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import type { PublicUser } from '../users/users.service';
 import {
+  JOIN_POST_RECORD,
   POST_COLUMNS,
   toNonNegativeInt,
   toPost,
@@ -21,8 +23,9 @@ export type SearchMatch = 'partial' | 'exact';
  * - all: 本文・タグ・場所（既定）
  * - tag: タグだけ（q が「#」で始まるときも tag になる）
  * - place: 場所（移動記録のタイトル・ストーリー）だけ ＝ 地名検索
+ * - author: そのユーザー名（username）の人の投稿だけ（ユーザー検索の結果から開く）。常に完全一致
  */
-export type SearchScope = 'all' | 'tag' | 'place';
+export type SearchScope = 'all' | 'tag' | 'place' | 'author';
 
 export type SearchPostsOptions = {
   q?: string;
@@ -33,6 +36,20 @@ export type SearchPostsOptions = {
 };
 
 export type TagCount = { tag: string; count: number };
+
+export type SearchUsersOptions = {
+  q?: string;
+  match?: SearchMatch;
+  limit?: number;
+  offset?: number;
+};
+
+type UserSearchRow = {
+  id: string;
+  username: string;
+  name: string;
+  avatar_url: string | null;
+};
 
 export const SEARCH_DEFAULT_LIMIT = 20;
 export const SEARCH_MAX_LIMIT = 50;
@@ -68,17 +85,6 @@ const TAGS_OF_POST = `
   SELECT unnest(COALESCE(r.tags, '{}'))
 `;
 
-/** 投稿 → 元の移動記録 を結ぶ JOIN（recordId が数字のときだけ） */
-const JOIN_RECORD = `
-  LEFT JOIN records r
-    ON (p.trip->>'recordId') ~ '^[0-9]+$'
-   AND r.id = (p.trip->>'recordId')::bigint
-`;
-
-const PREFIXED_POST_COLUMNS = POST_COLUMNS.split(',')
-  .map((column) => `p.${column.trim()}`)
-  .join(', ');
-
 /**
  * 検索（issue #28）。
  *
@@ -91,18 +97,27 @@ const PREFIXED_POST_COLUMNS = POST_COLUMNS.split(',')
  * - 並び順は新しい投稿から（一覧APIと同じ）
  * - limit / offset でページ送り（limit は最大 50）
  *
- * ユーザー検索は users テーブルができてから（ログイン機能のあと）追加する。
+ * ユーザー検索は username / name を探す（searchUsers）。
  */
 @Injectable()
 export class SearchService {
   constructor(private readonly db: DatabaseService) {}
 
-  async searchPosts(options: SearchPostsOptions = {}): Promise<Post[]> {
+  async searchPosts(
+    viewerId: string,
+    options: SearchPostsOptions = {},
+  ): Promise<Post[]> {
     const raw = normalizeQuery(options.q);
+    // @hanako のような入力は author 検索のときだけ @ を外す
     const scope: SearchScope = raw.startsWith('#')
       ? 'tag'
       : (options.scope ?? 'all');
-    const q = scope === 'tag' ? raw.replace(/^#+/, '').trim() : raw;
+    const q =
+      scope === 'tag'
+        ? raw.replace(/^#+/, '').trim()
+        : scope === 'author'
+          ? raw.replace(/^@+/, '').trim()
+          : raw;
 
     if (!q) {
       return [];
@@ -110,7 +125,7 @@ export class SearchService {
 
     const limit = clampLimit(options.limit, SEARCH_MAX_LIMIT);
     const offset = toNonNegativeInt(options.offset ?? 0, 0);
-    const exact = options.match === 'exact';
+    const exact = options.match === 'exact' || scope === 'author';
 
     // $3 は検索語。部分一致なら %語%、完全一致なら小文字にした語そのもの
     const params: unknown[] = [
@@ -128,25 +143,73 @@ export class SearchService {
       : '(r.title ILIKE $3 OR r.story ILIKE $3)';
 
     const where =
-      scope === 'tag'
-        ? tagCondition
-        : scope === 'place'
-          ? placeCondition
-          : exact
-            ? `(lower(p.content) = $3 OR ${placeCondition} OR ${tagCondition})`
-            : `(p.content ILIKE $3 OR ${placeCondition} OR ${tagCondition})`;
+      scope === 'author'
+        ? 'lower(u.username) = $3'
+        : scope === 'tag'
+          ? tagCondition
+          : scope === 'place'
+            ? placeCondition
+            : exact
+              ? `(lower(p.content) = $3 OR ${placeCondition} OR ${tagCondition})`
+              : `(p.content ILIKE $3 OR ${placeCondition} OR ${tagCondition})`;
 
     const rows = await this.db.query<PostRow>(
-      `SELECT ${PREFIXED_POST_COLUMNS}
+      `SELECT ${POST_COLUMNS}
        FROM posts p
-       ${JOIN_RECORD}
+       LEFT JOIN users u ON u.id = p.user_id
+       ${JOIN_POST_RECORD}
        WHERE ${where}
        ORDER BY p.created_at DESC, p.id DESC
        LIMIT $1 OFFSET $2`,
       params,
     );
 
-    return rows.map(toPost);
+    return rows.map((row) => toPost(row, viewerId));
+  }
+
+  /**
+   * ユーザー検索（GET /search/users?q=hanako）。
+   * ユーザー名（@の後ろ）と表示名を、大文字・小文字を区別せずに探す。
+   * 並び順は ユーザー名が完全一致 → ユーザー名が前方一致 → その他、の順で、同じならユーザー名順。
+   * メールアドレスは返さない。
+   */
+  async searchUsers(options: SearchUsersOptions = {}): Promise<PublicUser[]> {
+    const q = normalizeQuery(options.q).replace(/^@+/, '').trim();
+
+    if (!q) {
+      return [];
+    }
+
+    const limit = clampLimit(options.limit, SEARCH_MAX_LIMIT);
+    const offset = toNonNegativeInt(options.offset ?? 0, 0);
+    const exact = options.match === 'exact';
+    const escaped = escapeLike(q);
+
+    const rows = await this.db.query<UserSearchRow>(
+      `SELECT id, username, name, avatar_url
+       FROM users
+       WHERE ${
+         exact
+           ? 'lower(username) = lower($3) OR lower(name) = lower($3)'
+           : 'username ILIKE $4 OR name ILIKE $4'
+       }
+       ORDER BY
+         CASE
+           WHEN lower(username) = lower($3) THEN 0
+           WHEN username ILIKE $5 THEN 1
+           ELSE 2
+         END,
+         lower(username) ASC
+       LIMIT $1 OFFSET $2`,
+      [limit, offset, q, `%${escaped}%`, `${escaped}%`],
+    );
+
+    return rows.map((row) => ({
+      id: String(row.id),
+      username: row.username,
+      name: row.name,
+      avatarUrl: row.avatar_url,
+    }));
   }
 
   /**
@@ -172,7 +235,7 @@ export class SearchService {
        FROM (
          SELECT p.id AS post_id, t AS tag
          FROM posts p
-         ${JOIN_RECORD}
+         ${JOIN_POST_RECORD}
          CROSS JOIN LATERAL (${TAGS_OF_POST}) tags(t)
        ) post_tags
        ${filter}

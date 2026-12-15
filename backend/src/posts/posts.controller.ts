@@ -12,6 +12,8 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { User } from '../users/users.service';
 import { PostsService, type PostTrip } from './posts.service';
 
 @Controller('posts')
@@ -19,26 +21,30 @@ export class PostsController {
   constructor(private readonly postsService: PostsService) {}
 
   /**
-   * GET /posts?limit=20&offset=0&liked=true
-   * limit / offset でページ送り、liked でいいね済みの投稿だけに絞れる。
+   * GET /posts?limit=20&offset=0&liked=true&mine=true
+   * limit / offset でページ送り、liked でいいね済みの投稿だけ、
+   * mine でログイン中のユーザーの投稿だけに絞れる。
    */
   @Get()
   findAll(
+    @CurrentUser() user: User,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
     @Query('liked') liked?: string,
+    @Query('mine') mine?: string,
   ) {
-    return this.postsService.findAll({
+    return this.postsService.findAll(user.id, {
       limit: limit === undefined ? undefined : Number(limit),
       offset: offset === undefined ? undefined : Number(offset),
       liked: liked === 'true' ? true : liked === 'false' ? false : undefined,
+      mine: mine === 'true',
     });
   }
 
   /** GET /posts/:id 投稿1件の詳細（issue #27） */
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.postsService.findOne(id);
+  findOne(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.postsService.findOne(user.id, id);
   }
 
   @Post()
@@ -54,21 +60,22 @@ export class PostsController {
     }),
   )
   create(
+    @CurrentUser() user: User,
     // trip は移動記録から投稿したときだけ入る。
     // multipart で送られると JSON 文字列になるので、両方受け取れる型にしている。
     @Body() body: { content: string; trip?: PostTrip | string },
     @UploadedFile() image?: Express.Multer.File,
   ) {
-    return this.postsService.create(body, image);
+    return this.postsService.create(user.id, body, image);
   }
 
   @Post(':id/likes')
-  like(@Param('id') id: string) {
-    return this.postsService.like(id);
+  like(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.postsService.like(user.id, id);
   }
 
   @Delete(':id/likes')
-  unlike(@Param('id') id: string) {
-    return this.postsService.unlike(id);
+  unlike(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.postsService.unlike(user.id, id);
   }
 }

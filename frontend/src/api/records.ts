@@ -110,6 +110,15 @@ export type ServerLocation = {
   recordedAt: string;
 };
 
+/**
+ * GET /records/:id 記録を1件取る。
+ * 自分の記録か、タイムラインに投稿された記録だけ取れる（それ以外は 404）。
+ */
+export const getRecord = async (id: string): Promise<ServerRecord> => {
+  const response = await apiClient.get<ServerRecord>(`/records/${id}`);
+  return response.data;
+};
+
 export const getRecordLocations = async (
   recordId: string,
 ): Promise<ServerLocation[]> => {

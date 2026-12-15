@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { ImageSourcePropType, View, StyleSheet, Pressable } from "react-native";
-import { Avatar, Button, Card as PaperCard, Text } from "react-native-paper";
+import {
+  Avatar,
+  Button,
+  Card as PaperCard,
+  IconButton,
+  Text,
+} from "react-native-paper";
+import { useAppTheme } from "../theme/ThemeContext";
 import { API_URL } from "../api/client";
 import type { PostTrip } from "../api/posts";
 import { COLORS } from "../screens/recording/constants";
@@ -52,9 +59,13 @@ type Props = {
   onOpenTrip?: () => void;
   /** カード全体をタップしたとき（投稿の詳細を開く） */
   onPress?: () => void;
+  /** お気に入り（🔖 保存済み）か。onFavorite を渡したときだけ🔖ボタンを出す */
+  favorited?: boolean;
+  onFavorite?: () => void;
 };
 
 const PostCard = (props: Props) => {
+  const theme = useAppTheme();
   const [randomAvatar] = useState(
     `https://picsum.photos/100/100?random=${Math.random()}`,
   );
@@ -128,7 +139,7 @@ const PostCard = (props: Props) => {
         <Text
           variant="bodyMedium"
           style={{
-            color: "black",
+            color: theme.colors.onSurface,
             fontSize: 13,
           }}
         >
@@ -180,6 +191,21 @@ const PostCard = (props: Props) => {
         <Button onPress={props.onLike} compact>
           {props.liked ? "♥" : "♡"} {props.likeCount}
         </Button>
+        {props.onFavorite ? (
+          <IconButton
+            icon={props.favorited ? "bookmark" : "bookmark-outline"}
+            iconColor={
+              props.favorited ? theme.colors.primary : theme.colors.textMuted
+            }
+            size={22}
+            onPress={props.onFavorite}
+            accessibilityLabel={
+              props.favorited ? "保存済みから外す" : "保存する"
+            }
+            accessibilityState={{ selected: !!props.favorited }}
+            style={{ marginLeft: "auto", marginRight: 0 }}
+          />
+        ) : null}
       </PaperCard.Actions>
     </PaperCard>
   );

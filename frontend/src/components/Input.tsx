@@ -1,5 +1,8 @@
+import type { ComponentProps } from "react";
 import { TextInput } from "react-native-paper";
-import {StyleProp,TextStyle,ViewStyle,} from "react-native";
+import { StyleProp, TextStyle, ViewStyle } from "react-native";
+
+type PaperTextInputProps = ComponentProps<typeof TextInput>;
 
 type InputProps = {
   value: string;
@@ -15,6 +18,20 @@ type InputProps = {
 
   style?: StyleProp<TextStyle | ViewStyle>;
   outlineStyle?: StyleProp<ViewStyle>;
+
+  // ↓ フォーム（ログイン・新規登録など）用。指定しなければ今までどおり
+  label?: string;
+  error?: boolean;
+  secureTextEntry?: boolean;
+  keyboardType?: PaperTextInputProps["keyboardType"];
+  autoCapitalize?: PaperTextInputProps["autoCapitalize"];
+  autoComplete?: PaperTextInputProps["autoComplete"];
+  textContentType?: PaperTextInputProps["textContentType"];
+  returnKeyType?: PaperTextInputProps["returnKeyType"];
+  onSubmitEditing?: PaperTextInputProps["onSubmitEditing"];
+  /** 右端に置くもの（パスワードの表示切り替えなど） */
+  right?: PaperTextInputProps["right"];
+  editable?: boolean;
 };
 
 const Input = ({
@@ -28,6 +45,7 @@ const Input = ({
   backgroundColor,
   style,
   outlineStyle,
+  ...formProps
 }: InputProps) => (
   <TextInput
     mode="outlined"
@@ -45,6 +63,7 @@ const Input = ({
       style,
     ]}
     outlineStyle={outlineStyle}
+    {...formProps}
   />
 );
 

@@ -21,6 +21,11 @@ import {
   unlikePost,
   type PostDetail,
 } from "../../api/posts";
+import {
+  syncFavoritesFor,
+  toggleFavorite,
+  useFavoriteIds,
+} from "../../state/favorites";
 import type RootStackParamList from "../../navigation/type";
 import { COLORS } from "../recording/constants";
 import {
@@ -75,6 +80,7 @@ function PostDetailScreen({ route, navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const favoriteIds = useFavoriteIds();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -82,6 +88,7 @@ function PostDetailScreen({ route, navigation }: Props) {
     setNotFound(false);
     try {
       setPost(await getPost(postId));
+      void syncFavoritesFor([postId]);
     } catch (e) {
       if (e instanceof ApiError && e.kind === "notFound") {
         setNotFound(true);
@@ -166,16 +173,24 @@ function PostDetailScreen({ route, navigation }: Props) {
 
   const placeLabel = record?.title ? `・${record.title}` : "";
 
+  const authorName = post.author?.name ?? "ゲスト";
+  const avatarUri = toImageUri(post.author?.avatarUrl ?? null);
+  const favorited = favoriteIds.has(post.id);
+
   const author = (
     <View style={styles.authorRow}>
-      <Avatar.Icon
-        size={36}
-        icon="account"
-        color={COLORS.white}
-        style={{ backgroundColor: COLORS.primary }}
-      />
+      {avatarUri ? (
+        <Avatar.Image size={36} source={{ uri: avatarUri }} />
+      ) : (
+        <Avatar.Icon
+          size={36}
+          icon="account"
+          color={COLORS.white}
+          style={{ backgroundColor: COLORS.primary }}
+        />
+      )}
       <View style={styles.authorText}>
-        <Text style={styles.authorName}>user</Text>
+        <Text style={styles.authorName}>{authorName}</Text>
         <Text style={styles.date}>
           {CalcDiffTime(new Date(post.createdAt))}
           {placeLabel}
@@ -221,13 +236,26 @@ function PostDetailScreen({ route, navigation }: Props) {
             <Ionicons name="map-outline" size={25} color={COLORS.text} />
           </Pressable>
         ) : null}
+        <View style={styles.spacer} />
+        <Pressable
+          onPress={() => void toggleFavorite(post.id)}
+          accessibilityRole="button"
+          accessibilityLabel={favorited ? "保存を取り消す" : "保存する"}
+          hitSlop={8}
+        >
+          <Ionicons
+            name={favorited ? "bookmark" : "bookmark-outline"}
+            size={24}
+            color={COLORS.text}
+          />
+        </Pressable>
       </View>
 
       <Text style={styles.likes}>いいね！{post.likeCount}件</Text>
 
       {post.content ? (
         <Text style={styles.content}>
-          <Text style={styles.contentAuthor}>user </Text>
+          <Text style={styles.contentAuthor}>{authorName} </Text>
           {post.content}
         </Text>
       ) : null}
@@ -364,6 +392,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 18,
+  },
+  spacer: {
+    flex: 1,
   },
   likes: {
     fontSize: 14,

@@ -1,3 +1,4 @@
+import type { PublicUser } from "./auth";
 import { apiClient } from "./client";
 import type { Post } from "./posts";
 
@@ -15,9 +16,11 @@ import type { Post } from "./posts";
 export type SearchMatch = "partial" | "exact";
 
 /**
- * どこを探すか。all: 本文・タグ・場所 / tag: タグだけ / place: 地名（記録のタイトル・ストーリー）だけ
+ * どこを探すか。
+ * all: 本文・タグ・場所 / tag: タグだけ / place: 地名（記録のタイトル・ストーリー）だけ
+ * author: q のユーザー名の人の投稿だけ（ユーザー検索の結果から開く）
  */
-export type SearchScope = "all" | "tag" | "place";
+export type SearchScope = "all" | "tag" | "place" | "author";
 
 export type SearchPostsParams = {
   q: string;
@@ -53,6 +56,24 @@ export const searchTags = async (
 ): Promise<TagCount[]> => {
   const response = await apiClient.get<TagCount[]>("/search/tags", {
     params: { q: q || undefined, limit },
+  });
+  return response.data;
+};
+
+/** ユーザー検索（ユーザー名・表示名）。完全一致 → 前方一致 → その他 の順 */
+export const searchUsers = async ({
+  q,
+  match = "partial",
+  limit = SEARCH_PAGE_SIZE,
+  offset = 0,
+}: {
+  q: string;
+  match?: SearchMatch;
+  limit?: number;
+  offset?: number;
+}): Promise<PublicUser[]> => {
+  const response = await apiClient.get<PublicUser[]>("/search/users", {
+    params: { q, match, limit, offset },
   });
   return response.data;
 };
