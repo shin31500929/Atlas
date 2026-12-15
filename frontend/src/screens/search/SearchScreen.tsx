@@ -1,13 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
   FlatList,
   Keyboard,
+  Pressable,
+  TextInput,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Chip } from "react-native-paper";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
@@ -15,7 +18,11 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import PostCard from "../../components/PostCard";
 import SearchBar from "../../components/SearchBar";
 import { useSearchPosts } from "../../hooks/useSearchPosts";
-import { searchTags, type TagCount } from "../../api/search";
+import {
+  searchTags,
+  type SearchScope,
+  type TagCount,
+} from "../../api/search";
 import type RootStackParamList from "../../navigation/type";
 import type TabParamList from "../../navigation/TabType";
 import { COLORS } from "../recording/constants";
@@ -31,13 +38,63 @@ const TWO_COLUMN_MIN_WIDTH = 1000;
 const CONTENT_MAX_WIDTH = 720;
 
 /**
- * Search画面（issue #15）。
+ * Search画面（issue #15）。画面遷移図の「4. 検索画面」に合わせている。
  *
- * - 上に検索バー。入力が止まると自動で検索する
- * - 「#タグ」で検索するとタグ検索になる
- * - 何も入れていないときは、よく使われているタグを出す（タップでそのタグを検索）
+ * - 上に検索バー。入力が止まると自動で検索する（本文・タグ・地名をまとめて探す）
+ * - 何も入れていないときは「ユーザー検索 / タグ検索 / 地名検索」の入口を出す
+ *   - タグ検索: タグだけを探す。よく使われているタグも出す
+ *   - 地名検索: 移動記録のタイトル・ストーリーだけを探す
+ *   - ユーザー検索: ログイン機能（users テーブル）ができてから使えるようにする
+ * - 「#タグ」と打ってもタグ検索になる
  * - 結果をタップすると投稿の詳細（PostDetail）へ
  */
+
+type IoniconName = ComponentProps<typeof Ionicons>["name"];
+
+const SCOPE_INFO: Record<
+  Exclude<SearchScope, "all">,
+  { label: string; placeholder: string }
+> = {
+  tag: { label: "タグ検索", placeholder: "タグを入力（例：ドライブ）" },
+  place: { label: "地名検索", placeholder: "地名を入力（例：江の島）" },
+};
+
+function ModeCard({
+  icon,
+  title,
+  description,
+  onPress,
+  disabled = false,
+}: {
+  icon: IoniconName;
+  title: string;
+  description: string;
+  onPress?: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [
+        styles.modeCard,
+        pressed && styles.modeCardPressed,
+        disabled && styles.modeCardDisabled,
+      ]}
+    >
+      <Ionicons name={icon} size={26} color={COLORS.primary} />
+      <View style={styles.modeText}>
+        <Text style={styles.modeTitle}>{title}</Text>
+        <Text style={styles.modeDescription}>{description}</Text>
+      </View>
+      {disabled ? null : (
+        <Ionicons name="chevron-forward" size={18} color={COLORS.border} />
+      )}
+    </Pressable>
+  );
+}
 function SearchScreen({ navigation, route }: Props) {
   const { width: windowWidth } = useWindowDimensions();
   // 広い画面ではタブが左に出るので、画面ではなくこの画面自体の幅で決める
@@ -45,6 +102,8 @@ function SearchScreen({ navigation, route }: Props) {
   const width = layoutWidth ?? windowWidth;
   const [query, setQuery] = useState("");
   const [exact, setExact] = useState(false);
+  const [scope, setScope] = useState<SearchScope>("all");
+  const inputRef = useRef<TextInput>(null);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [tagsError, setTagsError] = useState(false);
 
@@ -58,13 +117,15 @@ function SearchScreen({ navigation, route }: Props) {
     searchNow,
     loadMore,
     toggleLike,
-  } = useSearchPosts(query, exact ? "exact" : "partial");
+  } = useSearchPosts(query, exact ? "exact" : "partial", scope);
 
   // 詳細画面のタグから開かれたときは、その語で検索する
   const initialQuery = route.params?.q;
   useEffect(() => {
     if (initialQuery) {
-      setQuery(initialQuery);
+      const isTag = initialQuery.startsWith("#");
+      setScope(isTag ? "tag" : "all");
+      setQuery(isTag ? initialQuery.replace(/^#+/, "") : initialQuery);
       navigation.setParams({ q: undefined });
     }
   }, [initialQuery, navigation]);
@@ -95,20 +156,42 @@ function SearchScreen({ navigation, route }: Props) {
 
   const searchTag = (tag: string) => {
     Keyboard.dismiss();
-    setQuery(`#${tag}`);
+    setScope("tag");
+    setQuery(tag);
   };
+
+  const chooseScope = (next: SearchScope) => {
+    setScope(next);
+    // 地名・タグ検索を選んだら、すぐ打てるようにする
+    if (next !== "all") inputRef.current?.focus();
+  };
+
+  const placeholder =
+    scope === "all" ? "検索キーワードを入力" : SCOPE_INFO[scope].placeholder;
 
   const header = (
     <View style={styles.controls}>
       <SearchBar
+        ref={inputRef}
         value={query}
         onChangeText={setQuery}
         onSubmit={() => void searchNow()}
         onClear={() => setQuery("")}
-        placeholder="キーワード・場所・#タグで検索"
+        placeholder={placeholder}
         loading={loading}
       />
       <View style={styles.filterRow}>
+        {scope !== "all" ? (
+          <Chip
+            selected
+            onClose={() => setScope("all")}
+            compact
+            style={[styles.chip, styles.chipSelected]}
+            textStyle={styles.chipText}
+          >
+            {SCOPE_INFO[scope].label}
+          </Chip>
+        ) : null}
         <Chip
           selected={exact}
           showSelectedCheck
@@ -130,7 +213,7 @@ function SearchScreen({ navigation, route }: Props) {
     </View>
   );
 
-  const suggestions = (
+  const popularTags = (
     <View style={styles.suggestions}>
       <Text style={styles.sectionTitle}>よく使われているタグ</Text>
       {tags.length > 0 ? (
@@ -154,12 +237,39 @@ function SearchScreen({ navigation, route }: Props) {
             : "移動記録にタグを付けて投稿すると、ここに並びます"}
         </Text>
       )}
-      <Text style={styles.hint}>
-        投稿の本文、場所（記録のタイトル・ストーリー）、タグから探せます。
-        「#」から始めるとタグだけを探します。
-      </Text>
     </View>
   );
+
+  // 何も入れていないときに出すもの
+  const idle =
+    scope === "tag" ? (
+      popularTags
+    ) : scope === "place" ? (
+      <Text style={[styles.hint, styles.suggestions]}>
+        移動記録のタイトルやストーリーに入っている地名から投稿を探します。
+      </Text>
+    ) : (
+      <View style={styles.modes}>
+        <ModeCard
+          icon="person-outline"
+          title="ユーザー検索"
+          description="ログイン機能のあとで使えるようになります"
+          disabled
+        />
+        <ModeCard
+          icon="pricetag-outline"
+          title="タグ検索"
+          description="タグから投稿を探します"
+          onPress={() => chooseScope("tag")}
+        />
+        <ModeCard
+          icon="location-outline"
+          title="地名検索"
+          description="地名から投稿を探します"
+          onPress={() => chooseScope("place")}
+        />
+      </View>
+    );
 
   return (
     <View
@@ -183,7 +293,7 @@ function SearchScreen({ navigation, route }: Props) {
         ListHeaderComponent={header}
         ListEmptyComponent={
           !hasQuery ? (
-            suggestions
+            idle
           ) : loading || error ? null : (
             <Text style={styles.empty}>
               {searchedQuery
@@ -269,6 +379,40 @@ const styles = StyleSheet.create({
   suggestions: {
     gap: 12,
     paddingTop: 8,
+  },
+  modes: {
+    gap: 12,
+    paddingTop: 8,
+  },
+  modeCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    paddingVertical: 18,
+    paddingHorizontal: 18,
+    borderWidth: 1,
+    borderColor: "#E3E9E6",
+    borderRadius: 14,
+    backgroundColor: COLORS.white,
+  },
+  modeCardPressed: {
+    backgroundColor: "#F1F4F2",
+  },
+  modeCardDisabled: {
+    opacity: 0.5,
+  },
+  modeText: {
+    flex: 1,
+    gap: 4,
+  },
+  modeTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: COLORS.text,
+  },
+  modeDescription: {
+    fontSize: 12,
+    color: COLORS.label,
   },
   sectionTitle: {
     fontSize: 15,

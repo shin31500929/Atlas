@@ -14,9 +14,15 @@ import type { Post } from "./posts";
 
 export type SearchMatch = "partial" | "exact";
 
+/**
+ * どこを探すか。all: 本文・タグ・場所 / tag: タグだけ / place: 地名（記録のタイトル・ストーリー）だけ
+ */
+export type SearchScope = "all" | "tag" | "place";
+
 export type SearchPostsParams = {
   q: string;
   match?: SearchMatch;
+  scope?: SearchScope;
   /** 1回で取る件数（サーバー側で最大50） */
   limit?: number;
   offset?: number;
@@ -28,11 +34,12 @@ export const SEARCH_PAGE_SIZE = 20;
 export const searchPosts = async ({
   q,
   match = "partial",
+  scope = "all",
   limit = SEARCH_PAGE_SIZE,
   offset = 0,
 }: SearchPostsParams): Promise<Post[]> => {
   const response = await apiClient.get<Post[]>("/search/posts", {
-    params: { q, match, limit, offset },
+    params: { q, match, scope, limit, offset },
   });
   return response.data;
 };

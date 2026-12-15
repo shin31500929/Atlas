@@ -1,4 +1,5 @@
-import type { StyleProp, ViewStyle } from "react-native";
+import type { Ref } from "react";
+import type { StyleProp, TextInput, ViewStyle } from "react-native";
 import { Searchbar } from "react-native-paper";
 import { COLORS } from "../screens/recording/constants";
 
@@ -14,6 +15,8 @@ type SearchBarProps = {
   loading?: boolean;
   autoFocus?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** focus() などを呼びたいときに渡す */
+  ref?: Ref<TextInput>;
 };
 
 /**
@@ -25,12 +28,14 @@ const SearchBar = ({
   onChangeText,
   onSubmit,
   onClear,
-  placeholder = "検索",
+  placeholder = "検索キーワードを入力",
   loading = false,
   autoFocus = false,
   style,
+  ref,
 }: SearchBarProps) => (
   <Searchbar
+    ref={ref}
     mode="bar"
     value={value}
     onChangeText={onChangeText}

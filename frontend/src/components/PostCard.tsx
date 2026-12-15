@@ -10,7 +10,7 @@ import {
   formatSpeed,
 } from "../screens/recording/utils";
 
-function CalcDiffTime(postedAt: Date) {
+export function CalcDiffTime(postedAt: Date) {
   const options = {
     weekday: "short" as const,
     year: "numeric" as const,

@@ -16,9 +16,18 @@ import {
  */
 export type SearchMatch = 'partial' | 'exact';
 
+/**
+ * どこを探すか。
+ * - all: 本文・タグ・場所（既定）
+ * - tag: タグだけ（q が「#」で始まるときも tag になる）
+ * - place: 場所（移動記録のタイトル・ストーリー）だけ ＝ 地名検索
+ */
+export type SearchScope = 'all' | 'tag' | 'place';
+
 export type SearchPostsOptions = {
   q?: string;
   match?: SearchMatch;
+  scope?: SearchScope;
   limit?: number;
   offset?: number;
 };
@@ -75,7 +84,8 @@ const PREFIXED_POST_COLUMNS = POST_COLUMNS.split(',')
  *
  *   検索文字列 → SearchController → SearchService → Postgres → 結果
  *
- * - 「#」で始まる語はタグ検索として扱う（#ドライブ → タグ「ドライブ」）
+ * - 「#」で始まる語、または scope=tag はタグ検索（#ドライブ → タグ「ドライブ」）
+ * - scope=place は地名検索（移動記録のタイトル・ストーリーだけ）
  * - それ以外はキーワード検索。投稿本文・タグ・場所（移動記録のタイトルとストーリー）を探す
  * - 大文字・小文字は区別しない（ILIKE / lower）
  * - 並び順は新しい投稿から（一覧APIと同じ）
@@ -89,8 +99,10 @@ export class SearchService {
 
   async searchPosts(options: SearchPostsOptions = {}): Promise<Post[]> {
     const raw = normalizeQuery(options.q);
-    const isTag = raw.startsWith('#');
-    const q = isTag ? raw.replace(/^#+/, '').trim() : raw;
+    const scope: SearchScope = raw.startsWith('#')
+      ? 'tag'
+      : (options.scope ?? 'all');
+    const q = scope === 'tag' ? raw.replace(/^#+/, '').trim() : raw;
 
     if (!q) {
       return [];
@@ -111,12 +123,18 @@ export class SearchService {
       ? `EXISTS (SELECT 1 FROM (${TAGS_OF_POST}) tags(t) WHERE lower(t) = $3)`
       : `EXISTS (SELECT 1 FROM (${TAGS_OF_POST}) tags(t) WHERE t ILIKE $3)`;
 
-    const where = isTag
-      ? tagCondition
-      : exact
-        ? `(lower(p.content) = $3 OR lower(r.title) = $3 OR ${tagCondition})`
-        : `(p.content ILIKE $3 OR r.title ILIKE $3 OR r.story ILIKE $3
-            OR ${tagCondition})`;
+    const placeCondition = exact
+      ? 'lower(r.title) = $3'
+      : '(r.title ILIKE $3 OR r.story ILIKE $3)';
+
+    const where =
+      scope === 'tag'
+        ? tagCondition
+        : scope === 'place'
+          ? placeCondition
+          : exact
+            ? `(lower(p.content) = $3 OR ${placeCondition} OR ${tagCondition})`
+            : `(p.content ILIKE $3 OR ${placeCondition} OR ${tagCondition})`;
 
     const rows = await this.db.query<PostRow>(
       `SELECT ${PREFIXED_POST_COLUMNS}

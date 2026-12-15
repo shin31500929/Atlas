@@ -55,7 +55,7 @@ function RootNavigator() {
       <Stack.Screen
         name="PostDetail"
         component={PostDetailScreen}
-        options={{ title: "投稿の詳細" }}
+        options={{ title: "投稿" }}
       />
     </Stack.Navigator>
   );

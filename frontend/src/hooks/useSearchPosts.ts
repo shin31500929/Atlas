@@ -5,6 +5,7 @@ import {
   SEARCH_PAGE_SIZE,
   searchPosts,
   type SearchMatch,
+  type SearchScope,
 } from "../api/search";
 
 /** 入力が止まってから検索するまでの時間 */
@@ -18,7 +19,11 @@ export const SEARCH_DEBOUNCE_MS = 350;
  * - loadMore() で次のページを読む
  * - 古いリクエストの結果は捨てる（速く打ったときに結果が入れ替わらないように）
  */
-export function useSearchPosts(query: string, match: SearchMatch = "partial") {
+export function useSearchPosts(
+  query: string,
+  match: SearchMatch = "partial",
+  scope: SearchScope = "all",
+) {
   const [results, setResults] = useState<Post[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -55,6 +60,7 @@ export function useSearchPosts(query: string, match: SearchMatch = "partial") {
         const page = await searchPosts({
           q,
           match,
+          scope,
           limit: SEARCH_PAGE_SIZE,
           offset: 0,
         });
@@ -73,7 +79,7 @@ export function useSearchPosts(query: string, match: SearchMatch = "partial") {
         }
       }
     },
-    [match],
+    [match, scope],
   );
 
   // 入力が止まったら検索する
@@ -96,6 +102,7 @@ export function useSearchPosts(query: string, match: SearchMatch = "partial") {
       const page = await searchPosts({
         q: searchedQuery,
         match,
+        scope,
         limit: SEARCH_PAGE_SIZE,
         offset: offsetRef.current,
       });
@@ -115,7 +122,7 @@ export function useSearchPosts(query: string, match: SearchMatch = "partial") {
         setLoadingMore(false);
       }
     }
-  }, [error, hasMore, match, searchedQuery]);
+  }, [error, hasMore, match, scope, searchedQuery]);
 
   /** 詳細画面などで変わった投稿を結果に反映する */
   const replacePost = useCallback((post: Post) => {

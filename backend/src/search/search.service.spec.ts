@@ -65,6 +65,28 @@ describe('SearchService', () => {
       expect(sql).not.toContain('p.content ILIKE');
     });
 
+    it('scope=tag はタグだけ、scope=place は場所だけを探す', async () => {
+      await service.searchPosts({ q: '海', scope: 'tag' });
+      let [sql] = lastCall();
+      expect(lastCall()[1][2]).toBe('%海%');
+      expect(sql).toContain('t ILIKE $3');
+      expect(sql).not.toContain('r.title ILIKE');
+
+      await service.searchPosts({ q: '江の島', scope: 'place' });
+      [sql] = lastCall();
+      expect(sql).toContain('r.title ILIKE $3 OR r.story ILIKE $3');
+      expect(sql).not.toContain('p.content ILIKE');
+      expect(sql).not.toContain('t ILIKE');
+
+      await service.searchPosts({
+        q: '江の島',
+        scope: 'place',
+        match: 'exact',
+      });
+      [sql] = lastCall();
+      expect(sql).toContain('lower(r.title) = $3');
+    });
+
     it('LIKE の特殊文字はエスケープし、limit は 1〜50 に収める', async () => {
       await service.searchPosts({ q: '100%_', limit: 999, offset: 40 });
       expect(lastCall()[1]).toEqual([50, 40, '%100\\%\\_%']);

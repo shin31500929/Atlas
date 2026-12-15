@@ -2,15 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
-import { Avatar, Chip } from "react-native-paper";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Avatar } from "react-native-paper";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import Button from "../../components/Button";
+import { CalcDiffTime } from "../../components/PostCard";
 import { API_URL, ApiError, getErrorMessage } from "../../api/client";
 import {
   getPost,
@@ -21,7 +24,6 @@ import {
 import type RootStackParamList from "../../navigation/type";
 import { COLORS } from "../recording/constants";
 import {
-  formatDateTime,
   formatDistance,
   formatElapsedTime,
   formatSpeed,
@@ -162,38 +164,94 @@ function PostDetailScreen({ route, navigation }: Props) {
   );
   const recordId = record?.id ?? trip?.recordId ?? null;
 
+  const placeLabel = record?.title ? `・${record.title}` : "";
+
+  const author = (
+    <View style={styles.authorRow}>
+      <Avatar.Icon
+        size={36}
+        icon="account"
+        color={COLORS.white}
+        style={{ backgroundColor: COLORS.primary }}
+      />
+      <View style={styles.authorText}>
+        <Text style={styles.authorName}>user</Text>
+        <Text style={styles.date}>
+          {CalcDiffTime(new Date(post.createdAt))}
+          {placeLabel}
+        </Text>
+      </View>
+    </View>
+  );
+
+  const photo = imageUri ? (
+    <Image
+      source={{ uri: imageUri }}
+      style={styles.image}
+      resizeMode="cover"
+      accessibilityLabel="投稿の写真"
+    />
+  ) : null;
+
   const info = (
     <View style={styles.info}>
-      <View style={styles.authorRow}>
-        <Avatar.Icon
-          size={40}
-          icon="account"
-          color={COLORS.white}
-          style={{ backgroundColor: COLORS.primary }}
-        />
-        <View style={styles.authorText}>
-          <Text style={styles.authorName}>user</Text>
-          <Text style={styles.date}>{formatDateTime(post.createdAt)}</Text>
-        </View>
+      {/* いいね・地図（画面遷移図の ♡ 💬 ▽ の段。コメントはまだ無い） */}
+      <View style={styles.actionRow}>
+        <Pressable
+          onPress={() => void toggleLike()}
+          accessibilityRole="button"
+          accessibilityLabel={post.liked ? "いいねを取り消す" : "いいね"}
+          hitSlop={8}
+        >
+          <Ionicons
+            name={post.liked ? "heart" : "heart-outline"}
+            size={26}
+            color={post.liked ? COLORS.stop : COLORS.text}
+          />
+        </Pressable>
+        {recordId ? (
+          <Pressable
+            onPress={() =>
+              navigation.navigate("RecordingMap", { recordId: recordId })
+            }
+            accessibilityRole="button"
+            accessibilityLabel="地図で移動を見る"
+            hitSlop={8}
+          >
+            <Ionicons name="map-outline" size={25} color={COLORS.text} />
+          </Pressable>
+        ) : null}
       </View>
 
-      {record?.title ? (
-        <Text style={styles.place}>📍 {record.title}</Text>
+      <Text style={styles.likes}>いいね！{post.likeCount}件</Text>
+
+      {post.content ? (
+        <Text style={styles.content}>
+          <Text style={styles.contentAuthor}>user </Text>
+          {post.content}
+        </Text>
       ) : null}
 
-      {post.content ? <Text style={styles.content}>{post.content}</Text> : null}
-
-      {record?.story ? (
-        <View style={styles.storyBox}>
-          <Text style={styles.storyLabel}>ストーリー</Text>
-          <Text style={styles.story}>{record.story}</Text>
-        </View>
+      {tags.length > 0 ? (
+        <Text style={styles.tags}>
+          {tags.map((tag, index) => (
+            <Text
+              key={tag}
+              onPress={() => searchTag(tag)}
+              accessibilityRole="link"
+              style={styles.tag}
+            >
+              {index > 0 ? " " : ""}#{tag}
+            </Text>
+          ))}
+        </Text>
       ) : null}
 
+      {/* 移動記録から投稿されたものだけ（画面遷移図の「記録の確認」と同じ並び） */}
       {trip ? (
         <View style={styles.stats}>
           <Stat
-            label="距離"
+            label="移動距離"
             value={formatDistance(trip.distanceKm)}
             unit="km"
           />
@@ -206,42 +264,24 @@ function PostDetailScreen({ route, navigation }: Props) {
         </View>
       ) : null}
 
-      {tags.length > 0 ? (
-        <View style={styles.tags}>
-          {tags.map((tag) => (
-            <Chip
-              key={tag}
-              compact
-              onPress={() => searchTag(tag)}
-              style={styles.tagChip}
-              textStyle={styles.tagText}
-            >
-              #{tag}
-            </Chip>
-          ))}
+      {record?.story ? (
+        <View style={styles.storyBox}>
+          <Text style={styles.storyLabel}>ストーリー</Text>
+          <Text style={styles.story}>{record.story}</Text>
         </View>
       ) : null}
 
-      <View style={styles.actions}>
-        <Button
-          text={`${post.liked ? "♥" : "♡"} ${post.likeCount}`}
-          onPress={() => void toggleLike()}
-          buttonColor={post.liked ? COLORS.gpsBadgeBg : COLORS.white}
-          textColor={post.liked ? COLORS.primary : COLORS.text}
-          borderColor={COLORS.border}
-        />
-        {recordId ? (
-          <Button
-            text="地図で移動を見る"
-            iconName="map-marker-path"
-            onPress={() =>
-              navigation.navigate("RecordingMap", { recordId: recordId })
-            }
-            buttonColor={COLORS.primary}
-            textColor={COLORS.white}
-          />
-        ) : null}
-      </View>
+      {recordId ? (
+        <Text
+          style={styles.mapLink}
+          onPress={() =>
+            navigation.navigate("RecordingMap", { recordId: recordId })
+          }
+          accessibilityRole="link"
+        >
+          地図で移動を見る ›
+        </Text>
+      ) : null}
     </View>
   );
 
@@ -254,21 +294,21 @@ function PostDetailScreen({ route, navigation }: Props) {
         sideBySide && imageUri ? styles.scrollContentWide : null,
       ]}
     >
-      <View style={[styles.body, sideBySide && styles.bodyWide]}>
-        {imageUri ? (
-          <View style={sideBySide ? styles.half : undefined}>
-            <Image
-              source={{ uri: imageUri }}
-              style={styles.image}
-              resizeMode="cover"
-              accessibilityLabel="投稿の写真"
-            />
+      {sideBySide && imageUri ? (
+        <View style={styles.bodyWide}>
+          <View style={styles.half}>{photo}</View>
+          <View style={[styles.half, styles.column]}>
+            {author}
+            {info}
           </View>
-        ) : null}
-        <View style={sideBySide && imageUri ? styles.half : styles.full}>
+        </View>
+      ) : (
+        <View style={styles.column}>
+          {author}
+          {photo}
           {info}
         </View>
-      </View>
+      )}
     </ScrollView>
   );
 }
@@ -300,8 +340,8 @@ const styles = StyleSheet.create({
   scrollContentWide: {
     maxWidth: 1100,
   },
-  body: {
-    gap: 16,
+  column: {
+    gap: 12,
   },
   bodyWide: {
     flexDirection: "row",
@@ -311,9 +351,6 @@ const styles = StyleSheet.create({
   half: {
     flex: 1,
   },
-  full: {
-    width: "100%",
-  },
   image: {
     width: "100%",
     aspectRatio: 4 / 3,
@@ -321,7 +358,30 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.mapPlaceholder,
   },
   info: {
-    gap: 16,
+    gap: 10,
+  },
+  actionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 18,
+  },
+  likes: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: COLORS.text,
+  },
+  contentAuthor: {
+    fontWeight: "700",
+  },
+  tag: {
+    color: COLORS.primary,
+    fontWeight: "600",
+  },
+  mapLink: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: COLORS.primary,
+    paddingVertical: 4,
   },
   authorRow: {
     flexDirection: "row",
@@ -339,11 +399,6 @@ const styles = StyleSheet.create({
   date: {
     fontSize: 12,
     color: COLORS.label,
-  },
-  place: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: COLORS.text,
   },
   content: {
     fontSize: 15,
@@ -396,21 +451,8 @@ const styles = StyleSheet.create({
     color: COLORS.label,
   },
   tags: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  tagChip: {
-    backgroundColor: COLORS.gpsBadgeBg,
-  },
-  tagText: {
-    color: COLORS.primary,
-    fontSize: 13,
-  },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
+    fontSize: 14,
+    lineHeight: 21,
   },
 });
 
