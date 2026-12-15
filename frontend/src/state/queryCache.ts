@@ -125,5 +125,7 @@ export const cacheKeys = {
   /** お気に入り（全部） */
   favorites: "favorites:",
   favoritesFirstPage: (limit: number) => `favorites:first:limit=${limit}`,
+  /** 🔖が付いている投稿の id（お気に入りの変更で消されないよう favorites: とは別にする） */
+  favoriteIds: "favoriteIds",
   favoriteStatus: (postId: string) => `favorites:status:${postId}`,
 } as const;

@@ -20,6 +20,18 @@ export class FavoritesController {
     });
   }
 
+  /**
+   * GET /favorites/ids?postIds=1,2,3
+   * 渡した投稿のうちお気に入り済みの id だけ返す（一覧の🔖表示用、最大100件）
+   */
+  @Get('favorites/ids')
+  favoritedIds(@Query('postIds') postIds?: string) {
+    return this.favoritesService.favoritedPostIds(
+      GUEST_USER_ID,
+      (postIds ?? '').split(',').map((id) => id.trim()),
+    );
+  }
+
   /** GET /posts/:id/favorite お気に入りしているか */
   @Get('posts/:id/favorite')
   status(@Param('id') id: string) {

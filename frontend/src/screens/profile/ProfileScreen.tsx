@@ -21,6 +21,7 @@ import ProfileTabs, { type ProfileTabKey } from "../../navigation/Profiletab";
 import { usePostList } from "../../hooks/usePostList";
 import ThemeSettingModal from "../../components/ThemeSettingModal";
 import { useAppTheme } from "../../theme/ThemeContext";
+import { toggleFavorite, useFavoriteIds } from "../../state/favorites";
 import {
   listTripRecords,
   summarizeTrips,
@@ -78,7 +79,11 @@ function ProfileScreen({ navigation }: Props) {
     reload,
     loadMore,
     toggleLike,
-  } = usePostList({ liked: tab === "Like" ? true : undefined });
+  } = usePostList({
+    liked: tab === "Like" ? true : undefined,
+    favorites: tab === "Saved",
+  });
+  const favoriteIds = useFavoriteIds();
 
   const loadStats = useCallback(async () => {
     // サーバーに繋がらないときは端末のキャッシュから計算される
@@ -131,7 +136,11 @@ function ProfileScreen({ navigation }: Props) {
   );
 
   const emptyText =
-    tab === "Like" ? "いいねした投稿はまだありません" : "まだ投稿がありません";
+    tab === "Like"
+      ? "いいねした投稿はまだありません"
+      : tab === "Saved"
+        ? "保存した投稿はまだありません（投稿の🔖で保存できます）"
+        : "まだ投稿がありません";
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -192,6 +201,8 @@ function ProfileScreen({ navigation }: Props) {
                   : undefined
               }
               onLike={() => void toggleLike(item.id)}
+              favorited={favoriteIds.has(item.id)}
+              onFavorite={() => void toggleFavorite(item.id)}
             />
           </View>
         )}

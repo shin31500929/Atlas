@@ -15,6 +15,7 @@ import PostCard from "../../components/PostCard";
 import { COLORS } from "../recording/constants";
 import { usePostList } from "../../hooks/usePostList";
 import { useAppTheme } from "../../theme/ThemeContext";
+import { toggleFavorite, useFavoriteIds } from "../../state/favorites";
 import type RootStackParamList from "../../navigation/type";
 import type TabParamList from "../../navigation/TabType";
 
@@ -35,6 +36,7 @@ function HomeScreen({ navigation }: Props) {
     toggleLike,
   } = usePostList();
   const { colors } = useAppTheme();
+  const favoriteIds = useFavoriteIds();
   // 背景はテーマ（ライト/ダーク）に合わせる
   const background = { backgroundColor: colors.background };
 
@@ -97,6 +99,8 @@ function HomeScreen({ navigation }: Props) {
                 : undefined
             }
             onLike={() => void toggleLike(item.id)}
+            favorited={favoriteIds.has(item.id)}
+            onFavorite={() => void toggleFavorite(item.id)}
           />
         )}
       />

@@ -78,6 +78,25 @@ describe('FavoritesService', () => {
     });
   });
 
+  describe('favoritedPostIds', () => {
+    it('数字の id だけを重複なしで1回で問い合わせる', async () => {
+      query.mockResolvedValueOnce([{ post_id: '2' }]);
+
+      await expect(
+        service.favoritedPostIds('0', ['1', '2', '2', 'x', '']),
+      ).resolves.toEqual(['2']);
+
+      const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('post_id = ANY($2::bigint[])');
+      expect(params).toEqual(['0', ['1', '2']]);
+    });
+
+    it('id が無ければ DB に問い合わせない', async () => {
+      await expect(service.favoritedPostIds('0', [''])).resolves.toEqual([]);
+      expect(query).not.toHaveBeenCalled();
+    });
+  });
+
   describe('list', () => {
     it('お気に入りした新しい順に、limit は100件までで返す', async () => {
       const createdAt = new Date('2026-12-01T00:00:00Z');

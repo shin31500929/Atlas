@@ -27,17 +27,22 @@ export const getFavorites = async ({
   limit = FAVORITES_PAGE_SIZE,
   offset = 0,
 }: { limit?: number; offset?: number } = {}): Promise<FavoritePost[]> => {
-  const fetchPage = async () => {
-    const response = await apiClient.get<FavoritePost[]>("/favorites", {
-      params: { limit, offset },
-    });
-    return response.data;
-  };
+  // キャッシュは一覧を使う側（usePostList）で持つ
+  const response = await apiClient.get<FavoritePost[]>("/favorites", {
+    params: { limit, offset },
+  });
+  return response.data;
+};
 
-  // 先頭ページだけキャッシュする（画面に戻ったときすぐ出せるように）
-  return offset === 0
-    ? fetchCached(cacheKeys.favoritesFirstPage(limit), fetchPage)
-    : fetchPage();
+/** 渡した投稿のうち、お気に入り済みのものの id（一覧の🔖表示用） */
+export const getFavoritedPostIds = async (
+  postIds: string[],
+): Promise<string[]> => {
+  if (postIds.length === 0) return [];
+  const response = await apiClient.get<string[]>("/favorites/ids", {
+    params: { postIds: postIds.join(",") },
+  });
+  return response.data;
 };
 
 /** 投稿をお気に入りしているか */

@@ -125,6 +125,22 @@ export class FavoritesService {
     }));
   }
 
+  /**
+   * 渡した投稿のうち、お気に入り済みのものの id を返す。
+   * タイムラインの1ページぶんの🔖の状態を、1回の問い合わせでまとめて調べる用。
+   */
+  async favoritedPostIds(userId: string, postIds: string[]): Promise<string[]> {
+    const ids = [...new Set(postIds.filter(isValidId))].slice(0, MAX_LIMIT);
+    if (ids.length === 0) return [];
+
+    const rows = await this.db.query<{ post_id: string }>(
+      `SELECT post_id FROM favorites
+       WHERE user_id = $1 AND post_id = ANY($2::bigint[])`,
+      [userId, ids],
+    );
+    return rows.map((row) => String(row.post_id));
+  }
+
   private async ensurePostExists(postId: string) {
     const rows = isValidId(postId)
       ? await this.db.query('SELECT 1 FROM posts WHERE id = $1', [postId])

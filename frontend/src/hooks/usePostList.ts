@@ -7,6 +7,8 @@ import {
   unlikePost,
   type Post,
 } from "../api/posts";
+import { getFavorites } from "../api/favorites";
+import { mergeFavoriteIds, syncFavoritesFor } from "../state/favorites";
 import {
   cacheKeys,
   getCached,
@@ -19,6 +21,8 @@ import {
 type Options = {
   /** true でいいね済みの投稿だけ */
   liked?: boolean;
+  /** true で自分のお気に入り（🔖 保存済み）の投稿だけ。liked より優先 */
+  favorites?: boolean;
   pageSize?: number;
 };
 
@@ -39,8 +43,28 @@ type Options = {
  */
 export function usePostList({
   liked,
+  favorites = false,
   pageSize = POSTS_PAGE_SIZE,
 }: Options = {}) {
+  /** 1ページ取って、🔖の状態も合わせておく */
+  const fetchPage = useCallback(
+    async (offset: number): Promise<Post[]> => {
+      if (favorites) {
+        const page = await getFavorites({ limit: pageSize, offset });
+        // 保存済みの一覧に出ているものは全部🔖あり
+        mergeFavoriteIds(
+          page.map((post) => post.id),
+          page.map((post) => post.id),
+        );
+        return page;
+      }
+      const page = await getPosts({ limit: pageSize, offset, liked });
+      void syncFavoritesFor(page.map((post) => post.id));
+      return page;
+    },
+    [favorites, liked, pageSize],
+  );
+
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -56,7 +80,9 @@ export function usePostList({
   const reload = useCallback(
     async ({ pullToRefresh = false }: { pullToRefresh?: boolean } = {}) => {
       const current = ++generation.current;
-      const cacheKey = cacheKeys.postsFirstPage({ liked, limit: pageSize });
+      const cacheKey = favorites
+        ? cacheKeys.favoritesFirstPage(pageSize)
+        : cacheKeys.postsFirstPage({ liked, limit: pageSize });
       const cached = getCached<Post[]>(cacheKey);
 
       if (!pullToRefresh && cached) {
@@ -82,7 +108,7 @@ export function usePostList({
       setError(null);
 
       try {
-        const page = await getPosts({ limit: pageSize, offset: 0, liked });
+        const page = await fetchPage(0);
         setCached(cacheKey, page);
         if (current !== generation.current) return;
         setPosts(page);
@@ -99,7 +125,7 @@ export function usePostList({
         }
       }
     },
-    [liked, pageSize],
+    [favorites, fetchPage, liked, pageSize],
   );
 
   const loadMore = useCallback(async () => {
@@ -110,11 +136,7 @@ export function usePostList({
     setLoadingMore(true);
 
     try {
-      const page = await getPosts({
-        limit: pageSize,
-        offset: offsetRef.current,
-        liked,
-      });
+      const page = await fetchPage(offsetRef.current);
       if (current !== generation.current) return;
       // 読み込みの間に投稿が増えると同じ投稿が混ざることがあるので id で除く
       setPosts((prev) => {
@@ -132,7 +154,7 @@ export function usePostList({
         setLoadingMore(false);
       }
     }
-  }, [error, hasMore, liked, pageSize]);
+  }, [error, fetchPage, hasMore, pageSize]);
 
   const toggleLike = useCallback(
     async (id: string) => {
@@ -157,6 +179,7 @@ export function usePostList({
         updateCached<Post[]>(cacheKeys.posts, (list) =>
           list.map((post) => (post.id === saved.id ? saved : post)),
         );
+        invalidateCached(cacheKeys.favoritesFirstPage(pageSize));
         invalidateCached(
           cacheKeys.postsFirstPage({ liked: true, limit: pageSize }),
         );
