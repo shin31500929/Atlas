@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import type { PublicUser } from '../users/users.service';
 
 /** 投稿に紐づく移動記録のサマリ（タイムラインのカード表示に使う） */
 export type PostTrip = {
@@ -21,6 +22,10 @@ export type Post = {
   createdAt: string;
   /** 移動記録から投稿されたものだけ入る。普通の投稿は null */
   trip: PostTrip | null;
+  /** 投稿したユーザー。ログイン機能より前の投稿は null */
+  author: PublicUser | null;
+  /** ログイン中のユーザー自身の投稿か */
+  isMine: boolean;
 };
 
 type PostRow = {
@@ -31,12 +36,22 @@ type PostRow = {
   liked: boolean;
   created_at: Date;
   trip: PostTrip | null;
+  user_id: string | null;
+  author_username: string | null;
+  author_name: string | null;
+  author_avatar_url: string | null;
 };
 
 const POST_COLUMNS =
-  'id, content, image_path, like_count, liked, created_at, trip';
+  'p.id, p.content, p.image_path, p.like_count, p.liked, p.created_at, p.trip, p.user_id, ' +
+  'u.username AS author_username, u.name AS author_name, u.avatar_url AS author_avatar_url';
 
-const toPost = (row: PostRow): Post => ({
+/** INSERT / UPDATE ... RETURNING * の結果に、作者の情報を付けて返す SELECT */
+const withAuthor = (statement: string) =>
+  `WITH p AS (${statement})
+   SELECT ${POST_COLUMNS} FROM p LEFT JOIN users u ON u.id = p.user_id`;
+
+const toPost = (row: PostRow, viewerId: string): Post => ({
   id: String(row.id),
   content: row.content,
   imagePath: row.image_path,
@@ -44,12 +59,24 @@ const toPost = (row: PostRow): Post => ({
   liked: row.liked,
   createdAt: row.created_at.toISOString(),
   trip: row.trip,
+  author:
+    row.user_id != null && row.author_username != null
+      ? {
+          id: String(row.user_id),
+          username: row.author_username,
+          name: row.author_name ?? row.author_username,
+          avatarUrl: row.author_avatar_url,
+        }
+      : null,
+  isMine: row.user_id != null && String(row.user_id) === viewerId,
 });
 
 export type FindPostsOptions = {
   limit?: number;
   offset?: number;
   liked?: boolean;
+  /** true で自分の投稿だけ（プロフィール画面） */
+  mine?: boolean;
 };
 
 const DEFAULT_LIMIT = 20;
@@ -68,8 +95,9 @@ export class PostsService {
    * 投稿の一覧を新しい順に返す（タイムライン・プロフィールのタブで使う）。
    * 全件を一度に返さないよう、limit は最大 100 件に抑える。
    * liked を指定すると、いいね済み（true）/ 未いいね（false）の投稿だけに絞る。
+   * mine: true なら viewerId（ログイン中のユーザー）の投稿だけに絞る。
    */
-  async findAll(options: FindPostsOptions = {}) {
+  async findAll(viewerId: string, options: FindPostsOptions = {}) {
     const limit = Math.min(
       toNonNegativeInt(options.limit ?? DEFAULT_LIMIT, DEFAULT_LIMIT),
       MAX_LIMIT,
@@ -77,67 +105,84 @@ export class PostsService {
     const offset = toNonNegativeInt(options.offset ?? 0, 0);
 
     const params: unknown[] = [limit, offset];
-    let where = '';
+    const conditions: string[] = [];
 
     if (typeof options.liked === 'boolean') {
       params.push(options.liked);
-      where = `WHERE liked = $${params.length}`;
+      conditions.push(`p.liked = $${params.length}`);
     }
 
+    if (options.mine) {
+      params.push(viewerId);
+      conditions.push(`p.user_id = $${params.length}`);
+    }
+
+    const where =
+      conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
     const rows = await this.db.query<PostRow>(
-      `SELECT ${POST_COLUMNS} FROM posts
+      `SELECT ${POST_COLUMNS}
+       FROM posts p LEFT JOIN users u ON u.id = p.user_id
        ${where}
-       ORDER BY created_at DESC, id DESC
+       ORDER BY p.created_at DESC, p.id DESC
        LIMIT $1 OFFSET $2`,
       params,
     );
-    return rows.map(toPost);
+    return rows.map((row) => toPost(row, viewerId));
   }
 
   async create(
+    userId: string,
     data: { content: string; trip?: PostTrip | string },
     image?: Express.Multer.File,
   ) {
     const trip = this.normalizeTrip(data.trip);
     const [row] = await this.db.query<PostRow>(
-      `INSERT INTO posts (content, image_path, trip)
-       VALUES ($1, $2, $3)
-       RETURNING ${POST_COLUMNS}`,
+      withAuthor(
+        `INSERT INTO posts (user_id, content, image_path, trip)
+         VALUES ($1, $2, $3, $4)
+         RETURNING *`,
+      ),
       [
+        userId,
         data.content ?? '',
         image ? `/posts/${image.filename}` : null,
         trip ? JSON.stringify(trip) : null,
       ],
     );
-    return toPost(row);
+    return toPost(row, userId);
   }
 
-  async like(id: string) {
+  async like(viewerId: string, id: string) {
     return this.updateLike(
+      viewerId,
       id,
       `UPDATE posts SET like_count = like_count + 1, liked = true
        WHERE id = $1
-       RETURNING ${POST_COLUMNS}`,
+       RETURNING *`,
     );
   }
 
-  async unlike(id: string) {
+  async unlike(viewerId: string, id: string) {
     return this.updateLike(
+      viewerId,
       id,
       `UPDATE posts SET like_count = GREATEST(like_count - 1, 0), liked = false
        WHERE id = $1
-       RETURNING ${POST_COLUMNS}`,
+       RETURNING *`,
     );
   }
 
-  private async updateLike(id: string, sql: string) {
-    const [row] = isValidId(id) ? await this.db.query<PostRow>(sql, [id]) : [];
+  private async updateLike(viewerId: string, id: string, sql: string) {
+    const [row] = isValidId(id)
+      ? await this.db.query<PostRow>(withAuthor(sql), [id])
+      : [];
 
     if (!row) {
       throw new NotFoundException('Post not found');
     }
 
-    return toPost(row);
+    return toPost(row, viewerId);
   }
 
   /**

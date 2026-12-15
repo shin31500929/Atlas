@@ -72,24 +72,28 @@ const toLocation = (row: LocationRow): LocationData => ({
 export class RecordsService {
   constructor(private readonly db: DatabaseService) {}
 
-  async findAll() {
+  /** ログイン中のユーザーの記録だけを返す */
+  async findAll(userId: string) {
     const rows = await this.db.query<RecordRow>(
-      `SELECT ${RECORD_COLUMNS} FROM records ORDER BY started_at DESC, id DESC`,
+      `SELECT ${RECORD_COLUMNS} FROM records
+       WHERE user_id = $1
+       ORDER BY started_at DESC, id DESC`,
+      [userId],
     );
     return rows.map(toRecord);
   }
 
-  async create(data: { title: string; startedAt: string }) {
+  async create(userId: string, data: { title: string; startedAt: string }) {
     const [row] = await this.db.query<RecordRow>(
-      `INSERT INTO records (title, started_at)
-       VALUES ($1, $2)
+      `INSERT INTO records (user_id, title, started_at)
+       VALUES ($1, $2, $3)
        RETURNING ${RECORD_COLUMNS}`,
-      [data.title, data.startedAt ?? new Date().toISOString()],
+      [userId, data.title, data.startedAt ?? new Date().toISOString()],
     );
     return toRecord(row);
   }
 
-  async end(id: string, endedAt: string | null = null) {
+  async end(userId: string, id: string, endedAt: string | null = null) {
     if (!isValidId(id)) {
       return null;
     }
@@ -99,14 +103,15 @@ export class RecordsService {
 
     const [row] = await this.db.query<RecordRow>(
       `UPDATE records SET ended_at = COALESCE($2::timestamptz, now())
-       WHERE id = $1
+       WHERE id = $1 AND user_id = $3
        RETURNING ${RECORD_COLUMNS}`,
-      [id, endedAtValue],
+      [id, endedAtValue, userId],
     );
     return row ? toRecord(row) : null;
   }
 
   async updateDetails(
+    userId: string,
     id: string,
     data: {
       story?: string | null;
@@ -122,7 +127,7 @@ export class RecordsService {
       `UPDATE records SET
          story = CASE WHEN $2 THEN $3 ELSE story END,
          tags  = CASE WHEN $4 THEN $5::text[] ELSE tags END
-       WHERE id = $1
+       WHERE id = $1 AND user_id = $6
        RETURNING ${RECORD_COLUMNS}`,
       [
         id,
@@ -130,12 +135,14 @@ export class RecordsService {
         data.story ?? null,
         data.tags !== undefined,
         data.tags ?? [],
+        userId,
       ],
     );
     return row ? toRecord(row) : null;
   }
 
   async addLocation(
+    userId: string,
     recordId: string,
     data: {
       latitude: number;
@@ -147,12 +154,12 @@ export class RecordsService {
       return null;
     }
 
-    // 記録が無ければ何も入らず null を返す
+    // 記録が無い（または他の人の記録）なら何も入らず null を返す
     const [row] = await this.db.query<LocationRow>(
       `INSERT INTO record_locations (record_id, latitude, longitude, recorded_at)
-       SELECT id, $2, $3, $4 FROM records WHERE id = $1
+       SELECT id, $2, $3, $4 FROM records WHERE id = $1 AND user_id = $5
        RETURNING ${LOCATION_COLUMNS}`,
-      [recordId, data.latitude, data.longitude, data.recordedAt],
+      [recordId, data.latitude, data.longitude, data.recordedAt, userId],
     );
     return row ? toLocation(row) : null;
   }
@@ -162,9 +169,10 @@ export class RecordsService {
    *
    * 通信が途中で切れて同じ座標が再送されても二重に入らないよう、
    * 同じ記録・同じ時刻・同じ緯度経度の行が既にあればスキップする。
-   * 記録が無ければ何も入らない。
+   * 記録が無い（または他の人の記録）なら何も入らない。
    */
   async addLocations(
+    userId: string,
     recordId: string,
     locations: {
       latitude: number;
@@ -202,6 +210,7 @@ export class RecordsService {
            AS u (latitude, longitude, recorded_at)
        ) p
        WHERE r.id = $1
+         AND r.user_id = $5
          AND NOT EXISTS (
            SELECT 1 FROM record_locations l
            WHERE l.record_id = r.id
@@ -215,22 +224,31 @@ export class RecordsService {
         valid.map((location) => Number(location.latitude)),
         valid.map((location) => Number(location.longitude)),
         valid.map((location) => location.recordedAt),
+        userId,
       ],
     );
 
     return { inserted: rows.length };
   }
 
-  async findLocations(recordId: string) {
+  /** 自分の記録か、誰かが投稿した記録のルートを返す */
+  async findLocations(userId: string, recordId: string) {
     if (!isValidId(recordId)) {
       return [];
     }
 
     const rows = await this.db.query<LocationRow>(
-      `SELECT ${LOCATION_COLUMNS} FROM record_locations
-       WHERE record_id = $1
-       ORDER BY recorded_at, id`,
-      [recordId],
+      `SELECT l.id, l.record_id, l.latitude, l.longitude, l.recorded_at
+       FROM record_locations l
+       JOIN records r ON r.id = l.record_id
+       WHERE l.record_id = $1
+         AND (
+           r.user_id = $2
+           -- 投稿された記録はタイムラインから誰でもルートを見られる
+           OR EXISTS (SELECT 1 FROM posts p WHERE p.trip->>'recordId' = r.id::text)
+         )
+       ORDER BY l.recorded_at, l.id`,
+      [recordId, userId],
     );
     return rows.map(toLocation);
   }
