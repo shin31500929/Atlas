@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { DatabaseService } from '../database/database.service';
 
 /** 投稿に紐づく移動記録のサマリ（タイムラインのカード表示に使う） */
 export type PostTrip = {
@@ -11,7 +12,7 @@ export type PostTrip = {
   tags: string[];
 };
 
-type Post = {
+export type Post = {
   id: string;
   content: string;
   imagePath: string | null;
@@ -22,60 +23,93 @@ type Post = {
   trip: PostTrip | null;
 };
 
+type PostRow = {
+  id: string;
+  content: string;
+  image_path: string | null;
+  like_count: number;
+  liked: boolean;
+  created_at: Date;
+  trip: PostTrip | null;
+};
+
+const POST_COLUMNS =
+  'id, content, image_path, like_count, liked, created_at, trip';
+
+const toPost = (row: PostRow): Post => ({
+  id: String(row.id),
+  content: row.content,
+  imagePath: row.image_path,
+  likeCount: row.like_count,
+  liked: row.liked,
+  createdAt: row.created_at.toISOString(),
+  trip: row.trip,
+});
+
+const isValidId = (id: string) => /^\d+$/.test(id);
+
+const toNonNegativeInt = (input: number, fallback: number) =>
+  Number.isInteger(input) && input >= 0 ? input : fallback;
+
 @Injectable()
 export class PostsService {
-  private posts: Post[] = [];
+  constructor(private readonly db: DatabaseService) {}
 
-  findAll(limit: number, offset: number) {
-    return this.posts.slice(offset, offset + limit);
+  /** 新しい順に返す */
+  async findAll(limit: number, offset: number) {
+    const rows = await this.db.query<PostRow>(
+      `SELECT ${POST_COLUMNS} FROM posts
+       ORDER BY created_at DESC, id DESC
+       LIMIT $1 OFFSET $2`,
+      [Math.min(toNonNegativeInt(limit, 5), 100), toNonNegativeInt(offset, 0)],
+    );
+    return rows.map(toPost);
   }
 
-  create(
+  async create(
     data: { content: string; trip?: PostTrip | string },
     image?: Express.Multer.File,
   ) {
-    const post: Post = {
-      id: String(this.posts.length + 1),
-      content: data.content,
-      imagePath: image ? `/posts/${image.filename}` : null,
-      likeCount: 0,
-      liked: false,
-      createdAt: new Date().toISOString(),
-      trip: this.normalizeTrip(data.trip),
-    };
-
-    this.posts.push(post);
-
-    return post;
+    const trip = this.normalizeTrip(data.trip);
+    const [row] = await this.db.query<PostRow>(
+      `INSERT INTO posts (content, image_path, trip)
+       VALUES ($1, $2, $3)
+       RETURNING ${POST_COLUMNS}`,
+      [
+        data.content ?? '',
+        image ? `/posts/${image.filename}` : null,
+        trip ? JSON.stringify(trip) : null,
+      ],
+    );
+    return toPost(row);
   }
 
-  like(id: string) {
-    const post = this.posts.find((post) => post.id === id);
+  async like(id: string) {
+    return this.updateLike(
+      id,
+      `UPDATE posts SET like_count = like_count + 1, liked = true
+       WHERE id = $1
+       RETURNING ${POST_COLUMNS}`,
+    );
+  }
 
-    if (!post) {
+  async unlike(id: string) {
+    return this.updateLike(
+      id,
+      `UPDATE posts SET like_count = GREATEST(like_count - 1, 0), liked = false
+       WHERE id = $1
+       RETURNING ${POST_COLUMNS}`,
+    );
+  }
+
+  private async updateLike(id: string, sql: string) {
+    const [row] = isValidId(id) ? await this.db.query<PostRow>(sql, [id]) : [];
+
+    if (!row) {
       throw new NotFoundException('Post not found');
     }
 
-    post.likeCount += 1;
-    post.liked = true;
-
-    return post;
-  }
-
-  unlike(id: string) {
-    const post = this.posts.find((post) => post.id === id);
-
-    if (!post) {
-      throw new NotFoundException('Post not found');
-    }
-
-    if (post.likeCount > 0) {
-      post.likeCount -= 1;
-    }
-
-    post.liked = false;
-
-    return post;
+    return toPost(row);
   }
 
   /**

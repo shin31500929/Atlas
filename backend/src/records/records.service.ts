@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../database/database.service';
 
-type RecordData = {
+export type RecordData = {
   id: string;
   title: string;
   startedAt: string;
@@ -10,7 +11,7 @@ type RecordData = {
   tags: string[];
 };
 
-type LocationData = {
+export type LocationData = {
   id: string;
   recordId: string;
   latitude: number;
@@ -18,85 +19,114 @@ type LocationData = {
   recordedAt: string;
 };
 
+type RecordRow = {
+  id: string;
+  title: string;
+  started_at: Date;
+  ended_at: Date | null;
+  created_at: Date;
+  story: string | null;
+  tags: string[];
+};
+
+type LocationRow = {
+  id: string;
+  record_id: string;
+  latitude: number;
+  longitude: number;
+  recorded_at: Date;
+};
+
+const RECORD_COLUMNS =
+  'id, title, started_at, ended_at, created_at, story, tags';
+const LOCATION_COLUMNS = 'id, record_id, latitude, longitude, recorded_at';
+
+/** DB の id は数字だけ。端末で作った仮 id などは DB に投げずに「無い」扱いにする */
+const isValidId = (id: string) => /^\d+$/.test(id);
+
+const toRecord = (row: RecordRow): RecordData => ({
+  id: String(row.id),
+  title: row.title,
+  startedAt: row.started_at.toISOString(),
+  endedAt: row.ended_at ? row.ended_at.toISOString() : null,
+  createdAt: row.created_at.toISOString(),
+  story: row.story,
+  tags: row.tags ?? [],
+});
+
+const toLocation = (row: LocationRow): LocationData => ({
+  id: String(row.id),
+  recordId: String(row.record_id),
+  latitude: row.latitude,
+  longitude: row.longitude,
+  recordedAt: row.recorded_at.toISOString(),
+});
+
 @Injectable()
 export class RecordsService {
-  private records: RecordData[] = [
-    {
-      id: '1',
-      title: '東京散策',
-      startedAt: '2026-08-26T10:00:00.000Z',
-      endedAt: null,
-      createdAt: '2026-08-26T10:00:00.000Z',
-      story: null,
-      tags: [],
-    },
-  ];
+  constructor(private readonly db: DatabaseService) {}
 
-  private locations: LocationData[] = [];
-
-  findAll() {
-    return this.records;
+  async findAll() {
+    const rows = await this.db.query<RecordRow>(
+      `SELECT ${RECORD_COLUMNS} FROM records ORDER BY started_at DESC, id DESC`,
+    );
+    return rows.map(toRecord);
   }
 
-  create(data: { title: string; startedAt: string }) {
-    console.log('CREATE RECORD:', data);
-
-    const record: RecordData = {
-      id: String(this.records.length + 1),
-      title: data.title,
-      startedAt: data.startedAt,
-      endedAt: null,
-      createdAt: new Date().toISOString(),
-      story: null,
-      tags: [],
-    };
-
-    this.records.push(record);
-
-    return record;
+  async create(data: { title: string; startedAt: string }) {
+    const [row] = await this.db.query<RecordRow>(
+      `INSERT INTO records (title, started_at)
+       VALUES ($1, $2)
+       RETURNING ${RECORD_COLUMNS}`,
+      [data.title, data.startedAt ?? new Date().toISOString()],
+    );
+    return toRecord(row);
   }
 
-  end(id: string) {
-    console.log('END RECORD:', id);
-
-    const record = this.records.find((record) => record.id === id);
-
-    if (!record) {
+  async end(id: string) {
+    if (!isValidId(id)) {
       return null;
     }
 
-    record.endedAt = new Date().toISOString();
-
-    return record;
+    const [row] = await this.db.query<RecordRow>(
+      `UPDATE records SET ended_at = now()
+       WHERE id = $1
+       RETURNING ${RECORD_COLUMNS}`,
+      [id],
+    );
+    return row ? toRecord(row) : null;
   }
 
-  updateDetails(
+  async updateDetails(
     id: string,
     data: {
       story?: string | null;
       tags?: string[];
     },
   ) {
-    console.log('UPDATE RECORD DETAILS:', id, data);
-
-    const record = this.records.find((record) => record.id === id);
-
-    if (!record) {
+    if (!isValidId(id)) {
       return null;
     }
 
-    if (data.story !== undefined) {
-      record.story = data.story;
-    }
-
-    if (data.tags !== undefined) {
-      record.tags = data.tags;
-    }
-
-    return record;
+    // undefined の項目は変更しない（null は「消す」として保存する）
+    const [row] = await this.db.query<RecordRow>(
+      `UPDATE records SET
+         story = CASE WHEN $2 THEN $3 ELSE story END,
+         tags  = CASE WHEN $4 THEN $5::text[] ELSE tags END
+       WHERE id = $1
+       RETURNING ${RECORD_COLUMNS}`,
+      [
+        id,
+        data.story !== undefined,
+        data.story ?? null,
+        data.tags !== undefined,
+        data.tags ?? [],
+      ],
+    );
+    return row ? toRecord(row) : null;
   }
 
-  addLocation(
+  async addLocation(
     recordId: string,
     data: {
       latitude: number;
@@ -104,28 +134,31 @@ export class RecordsService {
       recordedAt: string;
     },
   ) {
-    console.log('ADD LOCATION:', recordId, data);
-
-    const record = this.records.find((record) => record.id === recordId);
-
-    if (!record) {
+    if (!isValidId(recordId)) {
       return null;
     }
 
-    const location: LocationData = {
-      id: String(this.locations.length + 1),
-      recordId,
-      latitude: data.latitude,
-      longitude: data.longitude,
-      recordedAt: data.recordedAt,
-    };
-
-    this.locations.push(location);
-
-    return location;
+    // 記録が無ければ何も入らず null を返す
+    const [row] = await this.db.query<LocationRow>(
+      `INSERT INTO record_locations (record_id, latitude, longitude, recorded_at)
+       SELECT id, $2, $3, $4 FROM records WHERE id = $1
+       RETURNING ${LOCATION_COLUMNS}`,
+      [recordId, data.latitude, data.longitude, data.recordedAt],
+    );
+    return row ? toLocation(row) : null;
   }
 
-  findLocations(recordId: string) {
-    return this.locations.filter((location) => location.recordId === recordId);
+  async findLocations(recordId: string) {
+    if (!isValidId(recordId)) {
+      return [];
+    }
+
+    const rows = await this.db.query<LocationRow>(
+      `SELECT ${LOCATION_COLUMNS} FROM record_locations
+       WHERE record_id = $1
+       ORDER BY recorded_at, id`,
+      [recordId],
+    );
+    return rows.map(toLocation);
   }
 }
