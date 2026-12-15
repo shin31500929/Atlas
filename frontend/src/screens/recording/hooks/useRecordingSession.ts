@@ -12,6 +12,13 @@ import {
 } from "../offline/gpsLogStore";
 import { isOnline, syncGpsLogs } from "../offline/gpsLogSync";
 import {
+  MAX_ACCURACY_M,
+  detachBackgroundTracking,
+  requestBackgroundLocationPermission,
+  startBackgroundTracking,
+  stopBackgroundTracking,
+} from "../offline/backgroundLocationTask";
+import {
   downloadOfflineMap,
   type DownloadProgress,
 } from "../offline/offlineMapTiles";
@@ -34,6 +41,10 @@ import { haversineDistance, msToKmh } from "../utils";
  * サーバーの記録に書き足す。記録の開始時にネットが無くても記録は始められる
  * （サーバーの記録は、つながったときに作られる）。
  *
+ * 「常に許可」がもらえれば、画面ロック中・バックグラウンドでも記録を続ける
+ * （backgroundLocationTask が端末のログに直接書く）。もらえなければ、
+ * アプリが前面にいる間だけ watchPositionAsync で記録する。
+ *
  * あわせて、記録の開始時（ネットがあるうち）に出発地〜目的地の周りの地図を
  * 端末に保存しておき、圏外でも地図の上に軌跡を描けるようにする。
  */
@@ -49,8 +60,6 @@ const INITIAL_STATS: RecordingStats = {
 const FLUSH_INTERVAL_MS = 5_000;
 /** ネットがあるとき、サーバーへ送る間隔 */
 const UPLOAD_INTERVAL_MS = 10_000;
-/** これより精度が悪い（誤差が大きい）点は捨てる（m） */
-const MAX_ACCURACY_M = 100;
 /** GPS の飛びとみなす速さ（km/h）。これを超える移動は距離に足さない */
 const MAX_PLAUSIBLE_SPEED_KMH = 400;
 
@@ -91,6 +100,8 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
   const [logId, setLogId] = useState<string | null>(null);
   const [recordId, setRecordId] = useState<string | null>(null);
   const [unsentCount, setUnsentCount] = useState(0);
+  /** 画面ロック中も記録できているか（「常に許可」をもらえたか） */
+  const [backgroundEnabled, setBackgroundEnabled] = useState(false);
   const [offlineMap, setOfflineMap] = useState<OfflineMapStatus>({
     state: "idle",
   });
@@ -106,6 +117,11 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
   const startLocationRef = useRef<LatLng | undefined>(startLocation);
   const destinationRef = useRef<LatLng | undefined>(destination);
   const watchRef = useRef<Location.LocationSubscription | null>(null);
+  const backgroundRef = useRef(false);
+  // 経過時間は時計から出す（画面ロック中はタイマーが止まることがあるため）
+  const startedAtMsRef = useRef(Date.now());
+  const pausedTotalMsRef = useRef(0);
+  const pausedAtMsRef = useRef<number | null>(null);
 
   const updateStats = useCallback(
     (updater: (prev: RecordingStats) => RecordingStats) => {
@@ -142,8 +158,12 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
     await syncGpsLogs();
   }, [flush]);
 
+  /**
+   * 座標を受け取ったとき。
+   * alreadyStored が true（バックグラウンドタスク経由）なら端末のログには書き済み。
+   */
   const handleLocation = useCallback(
-    (location: Location.LocationObject) => {
+    (location: Location.LocationObject, alreadyStored = false) => {
       if (isPausedRef.current || stoppedRef.current) {
         return;
       }
@@ -188,7 +208,9 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
 
       routeRef.current = [...routeRef.current, point];
       setRoute(routeRef.current);
-      bufferRef.current.push(point);
+      if (!alreadyStored) {
+        bufferRef.current.push(point);
+      }
 
       updateStats((prev) => ({
         ...prev,
@@ -208,7 +230,8 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
     const timers: ReturnType<typeof setInterval>[] = [];
 
     const init = async () => {
-      startedAtRef.current = new Date().toISOString();
+      startedAtMsRef.current = Date.now();
+      startedAtRef.current = new Date(startedAtMsRef.current).toISOString();
       setGpsStatus("acquiring");
 
       const { status } = await Location.requestForegroundPermissionsAsync();
@@ -217,6 +240,12 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
       }
       if (status !== "granted") {
         setGpsStatus("denied");
+        return;
+      }
+
+      // 画面ロック中も記録するには「常に許可」が要る
+      const background = await requestBackgroundLocationPermission();
+      if (!mounted) {
         return;
       }
 
@@ -234,28 +263,58 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
         void syncGpsLogs();
       }
 
-      watchRef.current = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.High,
-          timeInterval: 1000,
-          distanceInterval: 5,
-        },
-        handleLocation,
-      );
+      let backgroundStarted = false;
+      if (background) {
+        try {
+          await startBackgroundTracking(log.localId, (location) =>
+            handleLocation(location, true),
+          );
+          backgroundStarted = true;
+        } catch (error) {
+          // 開発ビルドでない（Expo Go）などで使えないときは前面のみで記録する
+          console.warn("[recording] バックグラウンド記録を開始できません", error);
+        }
+      }
+      backgroundRef.current = backgroundStarted;
+      setBackgroundEnabled(backgroundStarted);
       if (!mounted) {
-        watchRef.current.remove();
-        watchRef.current = null;
+        if (backgroundStarted) {
+          void stopBackgroundTracking();
+          detachBackgroundTracking();
+        }
         return;
+      }
+
+      if (!backgroundStarted) {
+        watchRef.current = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.High,
+            timeInterval: 1000,
+            distanceInterval: 5,
+          },
+          (location) => handleLocation(location),
+        );
+        if (!mounted) {
+          watchRef.current.remove();
+          watchRef.current = null;
+          return;
+        }
       }
 
       timers.push(
         setInterval(() => {
-          if (!isPausedRef.current) {
-            updateStats((prev) => ({
-              ...prev,
-              elapsedMs: prev.elapsedMs + 1000,
-            }));
-          }
+          const pausedNow =
+            pausedAtMsRef.current != null
+              ? Date.now() - pausedAtMsRef.current
+              : 0;
+          const elapsedMs = Math.max(
+            0,
+            Date.now() -
+              startedAtMsRef.current -
+              pausedTotalMsRef.current -
+              pausedNow,
+          );
+          updateStats((prev) => ({ ...prev, elapsedMs }));
         }, 1000),
         setInterval(() => void flush(), FLUSH_INTERVAL_MS),
         setInterval(() => void upload(), UPLOAD_INTERVAL_MS),
@@ -273,6 +332,11 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
       mounted = false;
       watchRef.current?.remove();
       watchRef.current = null;
+      if (backgroundRef.current) {
+        backgroundRef.current = false;
+        void stopBackgroundTracking();
+        detachBackgroundTracking();
+      }
       timers.forEach(clearInterval);
       // 画面を閉じても、たまっている分は端末に書いておく。
       // 終了ボタンを押さずに閉じた記録は、次の同期で最後の座標の時刻で終わらせる
@@ -370,16 +434,39 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
   }, [logId]);
 
   const pause = useCallback(() => {
+    if (isPausedRef.current) {
+      return;
+    }
     isPausedRef.current = true;
+    pausedAtMsRef.current = Date.now();
     setIsPaused(true);
+    // 一時停止中は位置の取得自体を止める（電池の節約）
+    if (backgroundRef.current) {
+      void stopBackgroundTracking();
+    }
   }, []);
 
   const resume = useCallback(() => {
+    if (!isPausedRef.current) {
+      return;
+    }
     isPausedRef.current = false;
+    if (pausedAtMsRef.current != null) {
+      pausedTotalMsRef.current += Date.now() - pausedAtMsRef.current;
+      pausedAtMsRef.current = null;
+    }
     // 一時停止中に移動した分は距離に入れない
     lastPointRef.current = null;
     setIsPaused(false);
-  }, []);
+    const id = logIdRef.current;
+    if (backgroundRef.current && id) {
+      startBackgroundTracking(id, (location) =>
+        handleLocation(location, true),
+      ).catch((error) =>
+        console.warn("[recording] バックグラウンド記録を再開できません", error),
+      );
+    }
+  }, [handleLocation]);
 
   const stop = useCallback(async (): Promise<StopResult> => {
     stoppedRef.current = true;
@@ -387,6 +474,11 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
     setIsPaused(true);
     watchRef.current?.remove();
     watchRef.current = null;
+    if (backgroundRef.current) {
+      backgroundRef.current = false;
+      await stopBackgroundTracking();
+      detachBackgroundTracking();
+    }
 
     const endedAt = new Date().toISOString();
     const id = logIdRef.current;
@@ -434,6 +526,7 @@ export function useRecordingSession(options: UseRecordingSessionOptions = {}) {
     logId,
     recordId,
     unsentCount,
+    backgroundEnabled,
     offlineMap,
     pause,
     resume,

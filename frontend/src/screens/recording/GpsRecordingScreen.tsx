@@ -1,6 +1,8 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -57,6 +59,7 @@ function GpsRecordingScreen({ navigation, route }: Props) {
     online,
     recordId,
     unsentCount,
+    backgroundEnabled,
     offlineMap,
     pause,
     resume,
@@ -113,6 +116,20 @@ function GpsRecordingScreen({ navigation, route }: Props) {
           <Text style={styles.warning}>
             位置情報の許可がないため記録できません。設定アプリから許可してください。
           </Text>
+        ) : null}
+
+        {gpsStatus === "active" || gpsStatus === "acquiring" ? (
+          backgroundEnabled ? (
+            <Text style={styles.backgroundText}>
+              画面をロックしても記録を続けます
+            </Text>
+          ) : gpsStatus === "active" ? (
+            <Pressable onPress={() => void Linking.openSettings()}>
+              <Text style={styles.backgroundWarning}>
+                画面ロック中は記録が止まります。位置情報を「常に」にすると続けて記録できます（タップで設定を開く）
+              </Text>
+            </Pressable>
+          ) : null
         ) : null}
 
         <LiveRecordingMap
@@ -218,6 +235,17 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.stop,
     textAlign: "center",
+  },
+  backgroundText: {
+    fontSize: 12,
+    color: COLORS.primary,
+    textAlign: "center",
+  },
+  backgroundWarning: {
+    fontSize: 12,
+    color: "#E65100",
+    textAlign: "center",
+    textDecorationLine: "underline",
   },
   syncText: {
     fontSize: 12,

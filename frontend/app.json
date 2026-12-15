@@ -10,7 +10,8 @@
     "ios": {
       "icon": "./assets/expo.icon",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "移動記録のために現在地を取得します。"
+        "NSLocationWhenInUseUsageDescription": "移動記録のために現在地を取得します。",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "画面をロックしている間も移動記録を続けるために、現在地を取得します。"
       }
     },
     "android": {
@@ -23,7 +24,10 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
       ]
     },
     "web": {
@@ -43,7 +47,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "移動記録のために現在地を取得します。"
+          "locationWhenInUsePermission": "移動記録のために現在地を取得します。",
+          "locationAlwaysAndWhenInUsePermission": "画面をロックしている間も移動記録を続けるために、現在地を取得します。",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ]
     ],
