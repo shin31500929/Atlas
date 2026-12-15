@@ -1,50 +1,66 @@
-import { useState } from "react";
-import { View, Text, Pressable } from "react-native";
+import { View, Text, Pressable, StyleSheet } from "react-native";
+import { COLORS } from "../screens/recording/constants";
 
-function ProfileTabNavigator() {
-  const [selectedTab, setSelectedTab] = useState("Post");
+export type ProfileTabKey = "Post" | "Like";
 
+const TABS: { key: ProfileTabKey; label: string }[] = [
+  { key: "Post", label: "投稿" },
+  { key: "Like", label: "いいね" },
+];
+
+type Props = {
+  selected: ProfileTabKey;
+  onChange: (tab: ProfileTabKey) => void;
+};
+
+/** プロフィール画面の「投稿 / いいね」切り替えタブ */
+function ProfileTabs({ selected, onChange }: Props) {
   return (
-    <View style={{ flex: 1 }}>
-      {/* タブ */}
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-around",
-          padding: 50,
-        }}
-      >
-        <Pressable onPress={() => setSelectedTab("Post")}>
-          <Text style={{ fontSize: 20, color: selectedTab === "Post" ? "#4943fb" : "black" }}>
-            投稿
-          </Text>
-        </Pressable>
-
-        <Pressable onPress={() => setSelectedTab("Like")}>
-          <Text style={{ fontSize: 20, color: selectedTab === "Like" ? "#4943fb" : "black" }}>
-            いいね
-          </Text>
-        </Pressable>
-
-        <Pressable onPress={() => setSelectedTab("Recording")}>
-          <Text
-            style={{ fontSize: 20, color: selectedTab === "Recording" ? "#4943fb" : "black" }}
+    <View style={styles.row} accessibilityRole="tablist">
+      {TABS.map((tab) => {
+        const active = tab.key === selected;
+        return (
+          <Pressable
+            key={tab.key}
+            onPress={() => onChange(tab.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            style={[styles.tab, active && styles.tabActive]}
           >
-            記録
-          </Text>
-        </Pressable>
-      </View>
-
-      {/* タブの内容 */}
-      <View style={{ flex: 1 }}>
-        {selectedTab === "Post"}
-
-        {selectedTab === "Like"}
-
-        {selectedTab === "Recording"}
-      </View>
+            <Text style={[styles.label, active && styles.labelActive]}>
+              {tab.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
-export default ProfileTabNavigator;
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.border,
+  },
+  tab: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
+  tabActive: {
+    borderBottomColor: COLORS.primary,
+  },
+  label: {
+    fontSize: 16,
+    color: COLORS.label,
+  },
+  labelActive: {
+    color: COLORS.primary,
+    fontWeight: "600",
+  },
+});
+
+export default ProfileTabs;

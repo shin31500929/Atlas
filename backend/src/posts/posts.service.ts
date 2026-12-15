@@ -46,6 +46,15 @@ const toPost = (row: PostRow): Post => ({
   trip: row.trip,
 });
 
+export type FindPostsOptions = {
+  limit?: number;
+  offset?: number;
+  liked?: boolean;
+};
+
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 100;
+
 const isValidId = (id: string) => /^\d+$/.test(id);
 
 const toNonNegativeInt = (input: number, fallback: number) =>
@@ -55,13 +64,32 @@ const toNonNegativeInt = (input: number, fallback: number) =>
 export class PostsService {
   constructor(private readonly db: DatabaseService) {}
 
-  /** 新しい順に返す */
-  async findAll(limit: number, offset: number) {
+  /**
+   * 投稿の一覧を新しい順に返す（タイムライン・プロフィールのタブで使う）。
+   * 全件を一度に返さないよう、limit は最大 100 件に抑える。
+   * liked を指定すると、いいね済み（true）/ 未いいね（false）の投稿だけに絞る。
+   */
+  async findAll(options: FindPostsOptions = {}) {
+    const limit = Math.min(
+      toNonNegativeInt(options.limit ?? DEFAULT_LIMIT, DEFAULT_LIMIT),
+      MAX_LIMIT,
+    );
+    const offset = toNonNegativeInt(options.offset ?? 0, 0);
+
+    const params: unknown[] = [limit, offset];
+    let where = '';
+
+    if (typeof options.liked === 'boolean') {
+      params.push(options.liked);
+      where = `WHERE liked = $${params.length}`;
+    }
+
     const rows = await this.db.query<PostRow>(
       `SELECT ${POST_COLUMNS} FROM posts
+       ${where}
        ORDER BY created_at DESC, id DESC
        LIMIT $1 OFFSET $2`,
-      [Math.min(toNonNegativeInt(limit, 5), 100), toNonNegativeInt(offset, 0)],
+      params,
     );
     return rows.map(toPost);
   }
