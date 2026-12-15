@@ -70,6 +70,24 @@ describe('RecordsService', () => {
     });
   });
 
+  describe('findOne', () => {
+    it('自分の記録か投稿された記録だけを対象にする', async () => {
+      query.mockResolvedValue([]);
+
+      await expect(service.findOne('9', '1')).resolves.toBeNull();
+
+      const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('r.user_id = $2');
+      expect(sql).toContain("p.trip->>'recordId' = r.id::text");
+      expect(params).toEqual(['1', '9']);
+    });
+
+    it('記録IDが数字でなければ DB に投げない', async () => {
+      await expect(service.findOne('9', 'local-abc')).resolves.toBeNull();
+      expect(query).not.toHaveBeenCalled();
+    });
+  });
+
   describe('addLocations', () => {
     it('有効な座標だけを1回のクエリでまとめて入れる', async () => {
       query.mockResolvedValue([{ id: '10' }, { id: '11' }]);

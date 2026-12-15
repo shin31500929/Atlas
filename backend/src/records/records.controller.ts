@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { User } from '../users/users.service';
 import { RecordsService } from './records.service';
@@ -79,6 +87,18 @@ export class RecordsController {
     },
   ) {
     return this.recordsService.addLocations(user.id, id, body?.locations ?? []);
+  }
+
+  /** 自分の記録か、投稿された記録だけ返す（それ以外は 404） */
+  @Get(':id')
+  async findOne(@CurrentUser() user: User, @Param('id') id: string) {
+    const record = await this.recordsService.findOne(user.id, id);
+
+    if (!record) {
+      throw new NotFoundException('Record not found');
+    }
+
+    return record;
   }
 
   @Get(':id/locations')

@@ -11,6 +11,8 @@ import {
 type Options = {
   /** true でいいね済みの投稿だけ */
   liked?: boolean;
+  /** true でログイン中のユーザーの投稿だけ */
+  mine?: boolean;
   pageSize?: number;
 };
 
@@ -25,7 +27,11 @@ type Options = {
  * - loadMore(): 次のページを読む（FlatList の onEndReached で呼ぶ）
  * - toggleLike(): いいねを切り替えてサーバーにも保存する
  */
-export function usePostList({ liked, pageSize = POSTS_PAGE_SIZE }: Options = {}) {
+export function usePostList({
+  liked,
+  mine,
+  pageSize = POSTS_PAGE_SIZE,
+}: Options = {}) {
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -50,7 +56,7 @@ export function usePostList({ liked, pageSize = POSTS_PAGE_SIZE }: Options = {})
       setError(null);
 
       try {
-        const page = await getPosts({ limit: pageSize, offset: 0, liked });
+        const page = await getPosts({ limit: pageSize, offset: 0, liked, mine });
         if (current !== generation.current) return;
         setPosts(page);
         offsetRef.current = page.length;
@@ -66,7 +72,7 @@ export function usePostList({ liked, pageSize = POSTS_PAGE_SIZE }: Options = {})
         }
       }
     },
-    [liked, pageSize],
+    [liked, mine, pageSize],
   );
 
   const loadMore = useCallback(async () => {
@@ -81,6 +87,7 @@ export function usePostList({ liked, pageSize = POSTS_PAGE_SIZE }: Options = {})
         limit: pageSize,
         offset: offsetRef.current,
         liked,
+        mine,
       });
       if (current !== generation.current) return;
       // 読み込みの間に投稿が増えると同じ投稿が混ざることがあるので id で除く
@@ -99,7 +106,7 @@ export function usePostList({ liked, pageSize = POSTS_PAGE_SIZE }: Options = {})
         setLoadingMore(false);
       }
     }
-  }, [error, hasMore, liked, pageSize]);
+  }, [error, hasMore, liked, mine, pageSize]);
 
   const toggleLike = useCallback(
     async (id: string) => {

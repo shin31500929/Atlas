@@ -6,6 +6,7 @@ import type {
 
 type RootStackParamList = {
   Login: undefined;
+  Signup: undefined;
   MainTabs: undefined;
   Post: undefined;
   DestinationSetup: undefined;

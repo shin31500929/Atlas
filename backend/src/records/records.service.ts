@@ -44,6 +44,13 @@ const LOCATION_COLUMNS = 'id, record_id, latitude, longitude, recorded_at';
 /** DB の id は数字だけ。端末で作った仮 id などは DB に投げずに「無い」扱いにする */
 const isValidId = (id: string) => /^\d+$/.test(id);
 
+/**
+ * 記録 r をユーザー $2 が見てよいか。
+ * 自分の記録か、投稿された記録（タイムラインから誰でもルートを見られる）なら見られる。
+ */
+const VISIBLE_TO_USER = `r.user_id = $2
+  OR EXISTS (SELECT 1 FROM posts p WHERE p.trip->>'recordId' = r.id::text)`;
+
 /** 一括追加で1回に受け付ける座標の最大数 */
 export const MAX_BULK_LOCATIONS = 1000;
 
@@ -81,6 +88,24 @@ export class RecordsService {
       [userId],
     );
     return rows.map(toRecord);
+  }
+
+  /**
+   * 記録を1件返す。自分の記録か、誰かが投稿した記録（タイムラインから開く）だけ。
+   * それ以外は null。
+   */
+  async findOne(userId: string, id: string) {
+    if (!isValidId(id)) {
+      return null;
+    }
+
+    const [row] = await this.db.query<RecordRow>(
+      `SELECT ${RECORD_COLUMNS} FROM records r
+       WHERE r.id = $1
+         AND (${VISIBLE_TO_USER})`,
+      [id, userId],
+    );
+    return row ? toRecord(row) : null;
   }
 
   async create(userId: string, data: { title: string; startedAt: string }) {
@@ -242,11 +267,7 @@ export class RecordsService {
        FROM record_locations l
        JOIN records r ON r.id = l.record_id
        WHERE l.record_id = $1
-         AND (
-           r.user_id = $2
-           -- 投稿された記録はタイムラインから誰でもルートを見られる
-           OR EXISTS (SELECT 1 FROM posts p WHERE p.trip->>'recordId' = r.id::text)
-         )
+         AND (${VISIBLE_TO_USER})
        ORDER BY l.recorded_at, l.id`,
       [recordId, userId],
     );

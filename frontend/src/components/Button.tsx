@@ -11,6 +11,13 @@ type ButtonComponentProps = {
   textColor: string;
   borderColor?: string;
   style?: StyleProp<ViewStyle>;
+  /** 通信中などに true。くるくるを出して押せなくする */
+  loading?: boolean;
+  disabled?: boolean;
+  /** "contained"（塗り）か "outlined"（枠線）。既定は contained */
+  mode?: "contained" | "outlined";
+  /** アイコンを自前で描きたいとき（ブランドロゴなど） */
+  icon?: React.ComponentProps<typeof Button>["icon"];
 };
 
 const ButtonComponent = ({
@@ -21,17 +28,24 @@ const ButtonComponent = ({
   textColor,
   borderColor,
   style,
+  loading,
+  disabled,
+  mode = "contained",
+  icon,
 }: ButtonComponentProps) => (
   <View style={[{ flexDirection: "row" }, style]}>
     <Button
       icon={
-        iconName
+        icon ??
+        (iconName
           ? ({ color }) => (
               <MaterialCommunityIcons name={iconName} size={22} color={color} />
             )
-          : undefined
+          : undefined)
       }
-      mode="contained"
+      mode={mode}
+      loading={loading}
+      disabled={disabled || loading}
       buttonColor={buttonColor}
       textColor={textColor}
       contentStyle={{
