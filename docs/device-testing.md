@@ -52,7 +52,7 @@ PC のファイアウォールで、ポート **3000**（バックエンド）�
 
 ## 3. 開発ビルドを作ってスマホに入れる（最初の 1 回）
 
-準備（共通）:
+Expo のクラウドでビルドする場合（Android と、Mac がない iPhone）の準備:
 
 ```bash
 npm install -g eas-cli
@@ -86,6 +86,7 @@ eas init           # Expo 側にプロジェクトを作る（初回だけ）
 
 Xcode と無料の Apple ID で直接入れられます（7 日ごとに入れ直しが必要）。
 
+0. Mac に Xcode（App Store から）と CocoaPods（`brew install cocoapods`）を入れておく。`npm install` も `frontend` で済ませておく
 1. iPhone を USB で Mac に繋ぎ、iPhone の「設定 → プライバシーとセキュリティ → デベロッパモード」をオンにする
 2. Xcode → Settings → Accounts で Apple ID を追加する
 3. 実行する
@@ -97,6 +98,9 @@ Xcode と無料の Apple ID で直接入れられます（7 日ごとに入れ�
 
    署名チームを聞かれたら自分の Apple ID（Personal Team）を選びます。
    初回起動時に「信頼されていないデベロッパ」と出たら、iPhone の「設定 → 一般 → VPN とデバイス管理」で信頼してください。
+   起動時に「ローカルネットワーク上のデバイスの検出と接続」の許可を聞かれたら「許可」してください（PC に繋ぐのに必要です）。
+
+   この方法だと `eas init` や Expo のクラウドビルドは要りません。一度入れたあとは、Mac で `npx expo start` するだけで使えます（7 日経って起動できなくなったら `npx expo run:ios --device` をもう一度）。
 
 ### iPhone の場合（Mac がない）
 
