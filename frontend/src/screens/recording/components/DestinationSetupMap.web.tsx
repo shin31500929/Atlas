@@ -7,6 +7,7 @@ type DestinationSetupMapProps = {
   destination: LatLng | null;
   onSelectDestination: (coord: LatLng) => void;
   showDeviceUserLocation?: boolean;
+  focusTarget?: LatLng | null;
 };
 
 function DestinationSetupMap({
