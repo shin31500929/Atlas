@@ -1,0 +1,109 @@
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { momentMediaUrl } from "../api/records";
+import type { ProfileMoment } from "../api/posts";
+import { useAppTheme } from "../theme/ThemeContext";
+import MomentMediaView from "../screens/recording/components/MomentMediaView";
+import { CalcDiffTime } from "./PostCard";
+
+type Props = {
+  moment: ProfileMoment;
+  /** 元の移動記録（地図つき）を開く */
+  onOpenRecord?: () => void;
+};
+
+/**
+ * プロフィールに出す、記録中の投稿（写真・動画・コメント）。
+ * タイムラインには出さないので、自分のプロフィールでだけ見られる。
+ */
+function ProfileMomentCard({ moment, onOpenRecord }: Props) {
+  const { colors } = useAppTheme();
+  const title = moment.recordTitle.trim() || "移動記録";
+
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
+      <View style={styles.metaRow}>
+        <Text
+          style={[
+            styles.badge,
+            { color: colors.primary, borderColor: colors.primary },
+          ]}
+        >
+          📍 記録中の投稿
+        </Text>
+        <Text style={[styles.time, { color: colors.textMuted }]}>
+          {CalcDiffTime(new Date(moment.recordedAt))}
+        </Text>
+      </View>
+
+      {moment.mediaPath && moment.mediaType ? (
+        <MomentMediaView
+          uri={momentMediaUrl(moment.mediaPath)}
+          mediaType={moment.mediaType}
+        />
+      ) : null}
+
+      {moment.comment ? (
+        <Text style={[styles.comment, { color: colors.onSurface }]}>
+          {moment.comment}
+        </Text>
+      ) : null}
+
+      <Pressable
+        onPress={onOpenRecord}
+        disabled={!onOpenRecord}
+        hitSlop={6}
+        accessibilityRole="link"
+      >
+        <Text
+          style={[styles.record, { color: colors.primary }]}
+          numberOfLines={1}
+        >
+          {title} の記録を見る ›
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    marginVertical: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  badge: {
+    fontSize: 11,
+    fontWeight: "600",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    overflow: "hidden",
+  },
+  time: {
+    fontSize: 11,
+  },
+  comment: {
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  record: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+});
+
+export default ProfileMomentCard;

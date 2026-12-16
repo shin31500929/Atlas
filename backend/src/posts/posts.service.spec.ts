@@ -124,6 +124,72 @@ describe('PostsService', () => {
     });
   });
 
+  describe('findProfileFeed', () => {
+    it('自分の投稿と記録中の投稿を、新しい順に混ぜて返す', async () => {
+      const at = new Date('2026-12-01T00:00:00Z');
+      query
+        .mockResolvedValueOnce([
+          { kind: 'moment', id: '5' },
+          { kind: 'post', id: '7' },
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: 7,
+            content: 'hello',
+            image_path: null,
+            like_count: 0,
+            liked: false,
+            created_at: at,
+            trip: null,
+            user_id: 3,
+            author_username: 'alice',
+            author_name: 'Alice',
+            author_avatar_url: null,
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: '5',
+            record_id: '1',
+            client_id: 'm-1',
+            comment: '富士山',
+            media_path: '/moments/a.jpg',
+            media_type: 'image',
+            latitude: 35,
+            longitude: 139,
+            recorded_at: at,
+            record_title: '朝の散歩',
+          },
+        ]);
+
+      const items = await service.findProfileFeed('3', { limit: 10 });
+
+      const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('UNION ALL');
+      expect(sql).toContain('FROM record_moments m');
+      expect(params).toEqual(['3', 10, 0]);
+      expect(items.map((item) => item.type)).toEqual(['moment', 'post']);
+      expect(items[0]).toEqual({
+        type: 'moment',
+        moment: expect.objectContaining({
+          id: '5',
+          recordId: '1',
+          comment: '富士山',
+          recordTitle: '朝の散歩',
+        }) as unknown,
+      });
+      expect(items[1]).toEqual({
+        type: 'post',
+        post: expect.objectContaining({ id: '7', isMine: true }) as unknown,
+      });
+    });
+
+    it('1件も無ければ中身は取りに行かない', async () => {
+      await expect(service.findProfileFeed('3')).resolves.toEqual([]);
+      expect(query).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('findOne', () => {
     const baseRow = {
       id: 5,

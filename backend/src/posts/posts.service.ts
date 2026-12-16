@@ -1,6 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import type { PublicUser } from '../users/users.service';
+import {
+  toMoment,
+  type MomentData,
+  type MomentRow,
+} from '../records/moments.service';
 
 /** 投稿に紐づく移動記録のサマリ（タイムラインのカード表示に使う） */
 export type PostTrip = {
@@ -112,6 +117,21 @@ export type FindPostsOptions = {
   mine?: boolean;
 };
 
+/** プロフィールに出す、記録中の投稿（タイムラインには出さない） */
+export type ProfileMoment = MomentData & {
+  /** どの移動記録の投稿か（記録のタイトル） */
+  recordTitle: string;
+};
+
+/**
+ * プロフィールの「投稿」タブの1件。
+ * タイムラインの投稿（post）と、記録中の投稿（moment）を新しい順に混ぜて返す。
+ */
+export type ProfileFeedItem =
+  { type: 'post'; post: Post } | { type: 'moment'; moment: ProfileMoment };
+
+type ProfileFeedKeyRow = { kind: 'post' | 'moment'; id: string };
+
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
@@ -162,6 +182,89 @@ export class PostsService {
       params,
     );
     return rows.map((row) => toPost(row, viewerId));
+  }
+
+  /**
+   * プロフィールの「投稿」タブ用。自分の投稿を新しい順に返す。
+   * タイムラインの投稿に加えて、タイムラインには出さない
+   * 記録中の投稿（写真・動画・コメント）も混ぜる。
+   */
+  async findProfileFeed(
+    viewerId: string,
+    options: { limit?: number; offset?: number } = {},
+  ): Promise<ProfileFeedItem[]> {
+    const limit = Math.min(
+      toNonNegativeInt(options.limit ?? DEFAULT_LIMIT, DEFAULT_LIMIT),
+      MAX_LIMIT,
+    );
+    const offset = toNonNegativeInt(options.offset ?? 0, 0);
+
+    // 1. 2種類の投稿を時刻順に並べて、このページに入るものを決める
+    const keys = await this.db.query<ProfileFeedKeyRow>(
+      `SELECT kind, id FROM (
+         SELECT 'post' AS kind, p.id, p.created_at AS at
+         FROM posts p WHERE p.user_id = $1
+         UNION ALL
+         SELECT 'moment' AS kind, m.id, m.recorded_at AS at
+         FROM record_moments m
+         JOIN records r ON r.id = m.record_id
+         WHERE r.user_id = $1
+       ) feed
+       ORDER BY at DESC, kind DESC, id DESC
+       LIMIT $2 OFFSET $3`,
+      [viewerId, limit, offset],
+    );
+    if (keys.length === 0) {
+      return [];
+    }
+
+    const postIds = keys.filter((k) => k.kind === 'post').map((k) => k.id);
+    const momentIds = keys.filter((k) => k.kind === 'moment').map((k) => k.id);
+
+    // 2. 中身を取る
+    const [postRows, momentRows] = await Promise.all([
+      postIds.length > 0
+        ? this.db.query<PostRow>(
+            `SELECT ${POST_COLUMNS}
+             FROM posts p LEFT JOIN users u ON u.id = p.user_id
+             WHERE p.id = ANY($1::bigint[])`,
+            [postIds],
+          )
+        : Promise.resolve([] as PostRow[]),
+      momentIds.length > 0
+        ? this.db.query<MomentRow & { record_title: string | null }>(
+            `SELECT m.id, m.record_id, m.client_id, m.comment, m.media_path,
+                    m.media_type, m.latitude, m.longitude, m.recorded_at,
+                    r.title AS record_title
+             FROM record_moments m
+             JOIN records r ON r.id = m.record_id
+             WHERE m.id = ANY($1::bigint[]) AND r.user_id = $2`,
+            [momentIds, viewerId],
+          )
+        : Promise.resolve(
+            [] as (MomentRow & { record_title: string | null })[],
+          ),
+    ]);
+
+    const posts = new Map(postRows.map((row) => [String(row.id), row]));
+    const moments = new Map(momentRows.map((row) => [String(row.id), row]));
+
+    const items: ProfileFeedItem[] = [];
+    for (const key of keys) {
+      if (key.kind === 'post') {
+        const row = posts.get(String(key.id));
+        if (row) items.push({ type: 'post', post: toPost(row, viewerId) });
+      } else {
+        const row = moments.get(String(key.id));
+        if (row) {
+          items.push({
+            type: 'moment',
+            moment: { ...toMoment(row), recordTitle: row.record_title ?? '' },
+          });
+        }
+      }
+    }
+    return items;
   }
 
   /**

@@ -22,6 +22,9 @@ import CardComponent from "../../components/Card";
 import PostCard from "../../components/PostCard";
 import ProfileTabs, { type ProfileTabKey } from "../../navigation/Profiletab";
 import { usePostList } from "../../hooks/usePostList";
+import { useProfileFeed } from "../../hooks/useProfileFeed";
+import ProfileMomentCard from "../../components/ProfileMomentCard";
+import { profileFeedItemKey, type ProfileFeedItem } from "../../api/posts";
 import { useAuth } from "../../auth/AuthContext";
 import ThemeSettingModal from "../../components/ThemeSettingModal";
 import { useAppTheme } from "../../theme/ThemeContext";
@@ -75,21 +78,21 @@ function ProfileScreen({ navigation }: Props) {
 
   const { user, logout } = useAuth();
 
-  const {
-    posts,
-    loading,
-    refreshing,
-    loadingMore,
-    error,
-    reload,
-    loadMore,
-    toggleLike,
-  } = usePostList({
+  // 投稿タブ: 自分の投稿に、タイムラインに出さない記録中の投稿も混ぜて出す
+  const feed = useProfileFeed();
+  // いいね・保存済みタブ
+  const postList = usePostList({
     liked: tab === "Like" ? true : undefined,
     favorites: tab === "Saved",
-    // 投稿タブは自分の投稿だけ
-    mine: tab === "Post",
   });
+  const isPostTab = tab === "Post";
+  const active = isPostTab ? feed : postList;
+  const { loading, refreshing, loadingMore, error, loadMore } = active;
+  const reload = active.reload;
+  const items: ProfileFeedItem[] = isPostTab
+    ? feed.items
+    : postList.posts.map((post) => ({ type: "post" as const, post }));
+  const toggleLike = isPostTab ? feed.toggleLike : postList.toggleLike;
   const favoriteIds = useFavoriteIds();
 
   const confirmLogout = () => {
@@ -100,7 +103,11 @@ function ProfileScreen({ navigation }: Props) {
     }
     Alert.alert(message, undefined, [
       { text: "キャンセル", style: "cancel" },
-      { text: "ログアウト", style: "destructive", onPress: () => void logout() },
+      {
+        text: "ログアウト",
+        style: "destructive",
+        onPress: () => void logout(),
+      },
     ]);
   };
 
@@ -192,8 +199,8 @@ function ProfileScreen({ navigation }: Props) {
       />
 
       <FlatList
-        data={loading ? [] : posts}
-        keyExtractor={(item) => item.id}
+        data={loading ? [] : items}
+        keyExtractor={profileFeedItemKey}
         ListHeaderComponent={header}
         contentContainerStyle={styles.listContent}
         onEndReached={() => void loadMore()}
@@ -219,30 +226,51 @@ function ProfileScreen({ navigation }: Props) {
             <ActivityIndicator style={styles.spacer} color={COLORS.primary} />
           ) : null
         }
-        renderItem={({ item }) => (
-          <View style={styles.postRow}>
-            <PostCard
-              userId={item.author?.name ?? user?.name ?? ""}
-              content={item.content}
-              postedAt={new Date(item.createdAt)}
-              postedImage={item.imagePath}
-              likeCount={item.likeCount}
-              liked={item.liked}
-              trip={item.trip}
-              onOpenTrip={
-                item.trip?.recordId
-                  ? () =>
-                      navigation.navigate("RecordingMap", {
-                        recordId: item.trip?.recordId ?? undefined,
-                      })
-                  : undefined
-              }
-              onLike={() => void toggleLike(item.id)}
-              favorited={favoriteIds.has(item.id)}
-              onFavorite={() => void toggleFavorite(item.id)}
-            />
-          </View>
-        )}
+        renderItem={({ item: entry }) => {
+          if (entry.type === "moment") {
+            const { moment } = entry;
+            return (
+              <View style={styles.postRow}>
+                <ProfileMomentCard
+                  moment={moment}
+                  onOpenRecord={() =>
+                    navigation.navigate("RecordingMap", {
+                      recordId: moment.recordId,
+                    })
+                  }
+                />
+              </View>
+            );
+          }
+          const item = entry.post;
+          return (
+            <View style={styles.postRow}>
+              <PostCard
+                userId={item.author?.name ?? user?.name ?? ""}
+                content={item.content}
+                postedAt={new Date(item.createdAt)}
+                postedImage={item.imagePath}
+                likeCount={item.likeCount}
+                liked={item.liked}
+                trip={item.trip}
+                onOpenTrip={
+                  item.trip?.recordId
+                    ? () =>
+                        navigation.navigate("RecordingMap", {
+                          recordId: item.trip?.recordId ?? undefined,
+                        })
+                    : undefined
+                }
+                onPress={() =>
+                  navigation.navigate("PostDetail", { postId: item.id })
+                }
+                onLike={() => void toggleLike(item.id)}
+                favorited={favoriteIds.has(item.id)}
+                onFavorite={() => void toggleFavorite(item.id)}
+              />
+            </View>
+          );
+        }}
       />
     </View>
   );

@@ -10,6 +10,7 @@ import {
   updateRecordDetails,
 } from "../../../api/records";
 import { replaceTripId } from "../storage/tripStorage";
+import { cacheKeys, invalidateCached } from "../../../state/queryCache";
 import { deleteMomentMedia } from "./momentMedia";
 import {
   finishGpsLog,
@@ -128,6 +129,8 @@ async function syncOne(initial: GpsLog): Promise<void> {
     }
     await removePendingMoment(log.localId, moment.clientId);
     deleteMomentMedia(moment.mediaUri);
+    // プロフィールの投稿一覧に出るので、次に開いたとき取り直させる
+    invalidateCached(cacheKeys.profileFeed);
   }
 
   // 送っている間に記録が終わったり、ストーリーが入ったりしているので読み直す

@@ -183,6 +183,7 @@ export function usePostList({
           list.map((post) => (post.id === saved.id ? saved : post)),
         );
         invalidateCached(cacheKeys.favoritesFirstPage(pageSize));
+        invalidateCached(cacheKeys.profileFeed);
         invalidateCached(
           cacheKeys.postsFirstPage({ liked: true, limit: pageSize }),
         );
