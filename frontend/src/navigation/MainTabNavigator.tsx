@@ -53,8 +53,6 @@ function MainTabNavigator() {
         component={RecordingTabScreen}
         options={{
           title: "記録",
-          // 地図を画面いっぱいに出すので、ヘッダーは出さない
-          headerShown: false,
           tabBarShowLabel: false,
           tabBarIcon: ({ focused, color, size }) => (
             <Ionicons

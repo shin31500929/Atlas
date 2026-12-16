@@ -1,34 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   View,
   Text,
-  TextInput,
   Pressable,
+  ScrollView,
   StyleSheet,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
-import type {
-  NativeStackNavigationProp,
-  NativeStackScreenProps,
-} from "@react-navigation/native-stack";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
-import Button from "../../components/Button";
-import DestinationSetupMap from "./components/DestinationSetupMap";
-import { COLORS, DEFAULT_TOKYO, MOCK_TRIP } from "./constants";
-import { useCurrentLocation } from "./hooks/useCurrentLocation";
+import { COLORS, MOCK_TRIP } from "./constants";
 import { listTripRecords } from "./repository/tripRepository";
-import {
-  PLACE_SEARCH_AVAILABLE,
-  describePlace,
-  searchPlace,
-} from "./repository/placeSearch";
-import type { LatLng } from "./types";
+import type { TripRecord } from "./types";
 import type RootStackParamList from "../../navigation/type";
 import type TabParamList from "../../navigation/TabType";
 
@@ -37,88 +23,129 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-/** 「前回の目的地」として出す候補 */
-type RecentPlace = {
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+type DayBar = {
   key: string;
   label: string;
-  coord: LatLng;
+  distanceKm: number;
+  isToday: boolean;
 };
 
-/** 候補チップは最大この数まで */
-const MAX_RECENT_PLACES = 2;
+type Summary = {
+  month: number;
+  distanceKm: number;
+  count: number;
+  elapsedMs: number;
+  maxSpeedKmh: number;
+  week: DayBar[];
+};
 
-/** だいたい同じ場所（約100m以内）なら同じ候補とみなす */
-function isSamePlace(a: LatLng, b: LatLng): boolean {
-  return (
-    Math.abs(a.latitude - b.latitude) < 0.001 &&
-    Math.abs(a.longitude - b.longitude) < 0.001
-  );
+function finite(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) ? value : 0;
+}
+
+/** 記録の所要時間。elapsedMs が無ければ開始〜終了の差で出す */
+function tripElapsedMs(trip: TripRecord): number {
+  if (trip.elapsedMs !== undefined && Number.isFinite(trip.elapsedMs)) {
+    return trip.elapsedMs;
+  }
+  const diff = Date.parse(trip.endedAt) - Date.parse(trip.startedAt);
+  return Number.isFinite(diff) && diff > 0 ? diff : 0;
+}
+
+function dayKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+/** 今月の合計と、直近7日間の日ごとの距離を出す（端末の時刻で区切る） */
+function summarizeMonth(trips: TripRecord[], now = new Date()): Summary {
+  const week: DayBar[] = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    week.push({
+      key: dayKey(day),
+      label: WEEKDAYS[day.getDay()],
+      distanceKm: 0,
+      isToday: i === 0,
+    });
+  }
+
+  const summary: Summary = {
+    month: now.getMonth() + 1,
+    distanceKm: 0,
+    count: 0,
+    elapsedMs: 0,
+    maxSpeedKmh: 0,
+    week,
+  };
+
+  for (const trip of trips) {
+    const started = new Date(trip.startedAt);
+    if (Number.isNaN(started.getTime())) {
+      continue;
+    }
+    const distanceKm = finite(trip.distanceKm);
+
+    const bar = week.find((day) => day.key === dayKey(started));
+    if (bar) {
+      bar.distanceKm += distanceKm;
+    }
+
+    if (
+      started.getFullYear() === now.getFullYear() &&
+      started.getMonth() === now.getMonth()
+    ) {
+      summary.distanceKm += distanceKm;
+      summary.count += 1;
+      summary.elapsedMs += tripElapsedMs(trip);
+      summary.maxSpeedKmh = Math.max(
+        summary.maxSpeedKmh,
+        finite(trip.maxSpeedKmh),
+      );
+    }
+  }
+
+  return summary;
+}
+
+function formatHours(ms: number): string {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 60) {
+    return `${minutes}分`;
+  }
+  const hours = minutes / 60;
+  return `${hours < 10 ? hours.toFixed(1) : Math.round(hours)}h`;
 }
 
 /**
- * 記録タブ。開くとすぐ現在地の地図を出し、
- * 下のシートで目的地を選んでそのまま記録を始められる。
- * （以前の「記録履歴の一覧」と「目的地を設定」画面をまとめたもの）
+ * 記録タブ。今月どれだけ移動したかをまとめて見せ、
+ * 大きな「記録を開始」ボタンから目的地の設定へ進む。
+ * 個々の記録はタイムライン・検索・プロフィールの投稿から開く。
  */
 function RecordingTabScreen({ navigation }: Props) {
-  const { location, loading, error, usingTokyoFallback } = useCurrentLocation();
-  const [destination, setDestination] = useState<LatLng | null>(null);
-  /** 地名の取得を待つ間に別の場所が選ばれたか見分けるため */
-  const destinationRef = useRef<LatLng | null>(null);
-  const [destinationLabel, setDestinationLabel] = useState<string | null>(null);
-  const [focusTarget, setFocusTarget] = useState<LatLng | null>(null);
-  const [currentPlaceName, setCurrentPlaceName] = useState<string | null>(null);
-  const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>([]);
-  const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [searchMessage, setSearchMessage] = useState<string | null>(null);
+  const [summary, setSummary] = useState<Summary>(() => summarizeMonth([]));
+  const [loading, setLoading] = useState(true);
+  const [fromServer, setFromServer] = useState(true);
 
-  // 現在地の地名（「吉祥寺本町付近」）
-  useEffect(() => {
-    if (!location || usingTokyoFallback) {
-      setCurrentPlaceName(null);
-      return;
-    }
-    let active = true;
-    describePlace(location).then((name) => {
-      if (active) {
-        setCurrentPlaceName(name);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [location, usingTokyoFallback]);
-
-  // 前回までの目的地を候補として出す（タブを開くたびに取り直す）
   useFocusEffect(
     useCallback(() => {
       let active = true;
       const load = async () => {
-        const { trips } = await listTripRecords();
-        const goals: LatLng[] = [];
-        for (const trip of trips) {
-          if (trip.id === MOCK_TRIP.id) {
-            continue;
+        try {
+          const result = await listTripRecords();
+          if (active) {
+            setSummary(
+              summarizeMonth(
+                result.trips.filter((trip) => trip.id !== MOCK_TRIP.id),
+              ),
+            );
+            setFromServer(result.fromServer);
           }
-          if (!goals.some((goal) => isSamePlace(goal, trip.goalLocation))) {
-            goals.push(trip.goalLocation);
+        } finally {
+          if (active) {
+            setLoading(false);
           }
-          if (goals.length >= MAX_RECENT_PLACES) {
-            break;
-          }
-        }
-        const places = await Promise.all(
-          goals.map(async (coord, index) => ({
-            key: `${coord.latitude},${coord.longitude}`,
-            label:
-              (await describePlace(coord)) ??
-              (index === 0 ? "前回の目的地" : "前々回の目的地"),
-            coord,
-          })),
-        );
-        if (active) {
-          setRecentPlaces(places);
         }
       };
       load().catch(() => undefined);
@@ -128,350 +155,248 @@ function RecordingTabScreen({ navigation }: Props) {
     }, []),
   );
 
-  const chooseDestination = (coord: LatLng | null, label: string | null) => {
-    destinationRef.current = coord;
-    setDestination(coord);
-    setDestinationLabel(label);
-    setSearchMessage(null);
-  };
-
-  const handleMapSelect = (coord: LatLng) => {
-    chooseDestination(coord, null);
-    describePlace(coord).then((name) => {
-      // 待っている間に別の場所を選んでいたら上書きしない
-      if (destinationRef.current === coord) {
-        setDestinationLabel(name);
-      }
-    });
-  };
-
-  const handleSearch = async () => {
-    const text = query.trim();
-    if (!text) {
-      return;
-    }
-    setSearching(true);
-    setSearchMessage(null);
-    const found = await searchPlace(text);
-    setSearching(false);
-    if (!found) {
-      setSearchMessage("見つかりませんでした。地図をタップして選んでください。");
-      return;
-    }
-    chooseDestination(found, text);
-    setFocusTarget(found);
-  };
-
-  const handleRecent = (place: RecentPlace) => {
-    chooseDestination(place.coord, place.label);
-    setFocusTarget(place.coord);
-  };
-
-  const startRecording = (goal: LatLng | null) => {
-    const startLocation = location ?? DEFAULT_TOKYO;
-    // タブにも同じ名前 "Recording" があるので、親のスタックで記録画面を開く
-    navigation
-      .getParent<NativeStackNavigationProp<RootStackParamList>>()
-      ?.navigate(
-        "Recording",
-        goal ? { destination: goal, startLocation } : { startLocation },
-      );
-    // 戻ってきたら次の記録のために選び直せるようにしておく
-    chooseDestination(null, null);
-    setQuery("");
-  };
-
-  const gpsLabel = loading
-    ? "現在地を取得中..."
-    : usingTokyoFallback
-      ? "GPSなし・東京駅付近"
-      : currentPlaceName
-        ? `GPS良好・${currentPlaceName}付近`
-        : "GPS良好";
+  const maxBarKm = Math.max(...summary.week.map((day) => day.distanceKm), 0);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.mapArea}>
-        {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={COLORS.primary} size="large" />
-          </View>
-        ) : (
-          <DestinationSetupMap
-            currentLocation={location}
-            destination={destination}
-            onSelectDestination={handleMapSelect}
-            showDeviceUserLocation={!usingTokyoFallback}
-            focusTarget={focusTarget}
-          />
-        )}
-
-        <SafeAreaView
-          edges={["top"]}
-          style={styles.topOverlay}
-          pointerEvents="box-none"
-        >
-          <View style={styles.chip}>
-            <View
-              style={[
-                styles.dot,
-                {
-                  backgroundColor: loading
-                    ? COLORS.border
-                    : usingTokyoFallback
-                      ? COLORS.gpsDenied
-                      : COLORS.gpsActive,
-                },
-              ]}
-            />
-            <Text style={styles.chipText} numberOfLines={1}>
-              {gpsLabel}
-            </Text>
-          </View>
-        </SafeAreaView>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+    >
+      <View style={styles.titleRow}>
+        <Text style={styles.monthLabel}>{summary.month}月の移動</Text>
+        {!loading && !fromServer ? (
+          <Text style={styles.offlineBadge}>オフライン表示</Text>
+        ) : null}
       </View>
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.sheet}
-      >
-        <View style={styles.grabber} />
-        <Text style={styles.title}>どこへ向かいますか？</Text>
+      {loading ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={COLORS.primary} />
+        </View>
+      ) : (
+        <>
+          <Text style={styles.headline}>
+            {summary.count === 0
+              ? "今月はまだ記録がありません"
+              : `${summary.distanceKm.toFixed(1)} km 移動しました`}
+          </Text>
 
-        {PLACE_SEARCH_AVAILABLE ? (
-          <View style={styles.search}>
-            <MaterialCommunityIcons
-              name="magnify"
-              size={18}
-              color={COLORS.label}
-            />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              onSubmitEditing={handleSearch}
-              placeholder="場所を検索、または地図をタップ"
-              placeholderTextColor={COLORS.label}
-              returnKeyType="search"
-              style={styles.searchInput}
-            />
-            {searching ? (
-              <ActivityIndicator size="small" color={COLORS.primary} />
-            ) : null}
+          <View style={styles.tiles}>
+            <View style={styles.tile}>
+              <Text style={styles.tileValue}>{summary.count}</Text>
+              <Text style={styles.tileLabel}>回の記録</Text>
+            </View>
+            <View style={styles.tile}>
+              <Text style={styles.tileValue}>
+                {formatHours(summary.elapsedMs)}
+              </Text>
+              <Text style={styles.tileLabel}>移動時間</Text>
+            </View>
+            <View style={styles.tile}>
+              <Text style={styles.tileValue}>
+                {Math.round(summary.maxSpeedKmh)}
+              </Text>
+              <Text style={styles.tileLabel}>最高 km/h</Text>
+            </View>
           </View>
-        ) : null}
 
-        {destination ? (
-          <View style={styles.selected}>
-            <MaterialCommunityIcons
-              name="map-marker"
-              size={18}
-              color={COLORS.stop}
-            />
-            <Text style={styles.selectedText} numberOfLines={1}>
-              {destinationLabel ?? "地図で選んだ場所"}
-            </Text>
+          <View style={styles.chart}>
+            <Text style={styles.chartTitle}>この1週間（km）</Text>
+            <View style={styles.bars}>
+              {summary.week.map((day) => (
+                <View key={day.key} style={styles.barColumn}>
+                  <Text style={styles.barValue}>
+                    {day.distanceKm > 0 ? day.distanceKm.toFixed(1) : ""}
+                  </Text>
+                  <View
+                    style={[
+                      styles.bar,
+                      day.isToday ? styles.barToday : null,
+                      {
+                        height:
+                          maxBarKm > 0 && day.distanceKm > 0
+                            ? Math.max(4, (day.distanceKm / maxBarKm) * 72)
+                            : 2,
+                      },
+                    ]}
+                  />
+                  <Text
+                    style={[styles.dayLabel, day.isToday && styles.today]}
+                  >
+                    {day.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        </>
+      )}
+
+      <View style={styles.startArea}>
+        <View style={styles.ringOuter}>
+          <View style={styles.ringInner}>
             <Pressable
-              onPress={() => chooseDestination(null, null)}
-              hitSlop={8}
-              accessibilityLabel="目的地を取り消す"
+              onPress={() => navigation.navigate("DestinationSetup")}
+              style={({ pressed }) => [
+                styles.startButton,
+                pressed && styles.startButtonPressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="記録を開始"
             >
               <MaterialCommunityIcons
-                name="close-circle"
-                size={18}
-                color={COLORS.label}
+                name="map-marker-radius"
+                size={28}
+                color={COLORS.white}
               />
+              <Text style={styles.startText}>記録を開始</Text>
+              <Text style={styles.startSub}>目的地を設定</Text>
             </Pressable>
           </View>
-        ) : recentPlaces.length > 0 ? (
-          <View style={styles.recentRow}>
-            {recentPlaces.map((place, index) => (
-              <Pressable
-                key={place.key}
-                onPress={() => handleRecent(place)}
-                style={styles.recentChip}
-              >
-                <Text style={styles.recentText} numberOfLines={1}>
-                  {index === 0 && !place.label.startsWith("前")
-                    ? `前回: ${place.label}`
-                    : place.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : (
-          <Text style={styles.hint}>
-            {PLACE_SEARCH_AVAILABLE
-              ? "地図をタップすると、そこに目的地のピンが立ちます"
-              : "目的地のピンを立ててから記録を始めましょう"}
-          </Text>
-        )}
-
-        {searchMessage ? (
-          <Text style={styles.error}>{searchMessage}</Text>
-        ) : error ? (
-          <Text style={styles.error}>{error}</Text>
-        ) : null}
-
-        <Button
-          text={destination ? "この目的地で記録を開始" : "目的地を設定して記録を開始"}
-          iconName="map-marker-radius"
-          onPress={() => startRecording(destination)}
-          disabled={!destination}
-          buttonColor={destination ? COLORS.primary : COLORS.border}
-          textColor={COLORS.white}
-          style={styles.startButton}
-        />
-        <Pressable
-          onPress={() => startRecording(null)}
-          disabled={loading}
-          style={styles.ghostButton}
-        >
-          <Text style={styles.ghostText}>目的地なしで記録を始める</Text>
-        </Pressable>
-      </KeyboardAvoidingView>
-    </View>
+        </View>
+      </View>
+    </ScrollView>
   );
 }
+
+const TILE_BG = "#F2F7F6";
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.white,
   },
-  mapArea: {
-    flex: 1,
-    backgroundColor: COLORS.mapPlaceholder,
+  content: {
+    padding: 16,
+    paddingBottom: 32,
   },
-  center: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  topOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    flexDirection: "row",
-  },
-  chip: {
+  titleRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    backgroundColor: COLORS.white,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    maxWidth: "80%",
-    shadowColor: "#000",
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
+    justifyContent: "space-between",
   },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  chipText: {
-    fontSize: 12,
-    color: COLORS.text,
-  },
-  sheet: {
-    marginTop: -20,
-    backgroundColor: COLORS.white,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 12,
-    gap: 10,
-    shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 8,
-  },
-  grabber: {
-    alignSelf: "center",
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: "#d3dbd7",
-  },
-  title: {
-    fontSize: 17,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  search: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderColor: "#cbd6d1",
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    minHeight: 44,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: COLORS.text,
-    paddingVertical: 10,
-  },
-  selected: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#FDECEC",
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  selectedText: {
-    flex: 1,
+  monthLabel: {
     fontSize: 13,
-    color: COLORS.text,
-    fontWeight: "600",
-  },
-  recentRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-  },
-  recentChip: {
-    backgroundColor: "#E6F3F3",
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    maxWidth: "100%",
-  },
-  recentText: {
-    fontSize: 12,
-    color: "#2d6566",
-  },
-  hint: {
-    fontSize: 12,
     color: COLORS.label,
   },
-  error: {
+  offlineBadge: {
     fontSize: 12,
     color: COLORS.stop,
   },
-  startButton: {
-    width: "100%",
-  },
-  ghostButton: {
+  loading: {
+    height: 260,
     alignItems: "center",
-    paddingVertical: 4,
+    justifyContent: "center",
   },
-  ghostText: {
-    fontSize: 13,
+  headline: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: COLORS.text,
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  tiles: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 12,
+  },
+  tile: {
+    flex: 1,
+    backgroundColor: TILE_BG,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+  },
+  tileValue: {
+    fontSize: 20,
+    fontWeight: "700",
     color: COLORS.primary,
+  },
+  tileLabel: {
+    fontSize: 11,
+    color: COLORS.label,
+    marginTop: 2,
+  },
+  chart: {
+    backgroundColor: TILE_BG,
+    borderRadius: 14,
+    padding: 12,
+  },
+  chartTitle: {
+    fontSize: 12,
+    color: COLORS.label,
+  },
+  bars: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 8,
+    marginTop: 8,
+  },
+  barColumn: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "flex-end",
+  },
+  barValue: {
+    fontSize: 9,
+    color: COLORS.label,
+    marginBottom: 2,
+    height: 12,
+  },
+  bar: {
+    width: "100%",
+    backgroundColor: "#9ccfcf",
+    borderTopLeftRadius: 4,
+    borderTopRightRadius: 4,
+  },
+  barToday: {
+    backgroundColor: COLORS.primary,
+  },
+  dayLabel: {
+    fontSize: 10,
+    color: COLORS.label,
+    marginTop: 4,
+  },
+  today: {
+    color: COLORS.primary,
+    fontWeight: "700",
+  },
+  startArea: {
+    alignItems: "center",
+    marginTop: 28,
+  },
+  ringOuter: {
+    padding: 12,
+    borderRadius: 999,
+    backgroundColor: "#F0F8F8",
+  },
+  ringInner: {
+    padding: 12,
+    borderRadius: 999,
+    backgroundColor: "#DCEFEF",
+  },
+  startButton: {
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: COLORS.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+  },
+  startButtonPressed: {
+    opacity: 0.85,
+  },
+  startText: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: COLORS.white,
+    marginTop: 4,
+  },
+  startSub: {
+    fontSize: 11,
+    color: COLORS.white,
+    opacity: 0.85,
   },
 });
 

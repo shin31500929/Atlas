@@ -6,6 +6,7 @@ import LoginScreen from "../screens/auth/LoginScreen";
 import SignupScreen from "../screens/auth/SignupScreen";
 import PostDetailScreen from "../screens/detail/PostDetailScreen";
 import ConfirmScreen from "../screens/recording/ConfirmScreen";
+import DestinationSetupScreen from "../screens/recording/DestinationSetupScreen";
 import RecordingMapScreen from "../screens/recording/RecordingMapScreen";
 import RecordingScreen from "../screens/recording/RecordingScreen";
 import MainTabNavigator from "./MainTabNavigator";
@@ -40,6 +41,11 @@ function RootNavigator() {
       <Stack.Screen
         name="MainTabs"
         component={MainTabNavigator}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="DestinationSetup"
+        component={DestinationSetupScreen}
         options={{ headerShown: false }}
       />
       <Stack.Screen
