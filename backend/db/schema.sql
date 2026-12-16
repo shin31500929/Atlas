@@ -2,6 +2,26 @@
 -- サーバー起動時に DatabaseService が自動で実行する（何度実行しても安全）。
 -- Supabase の SQL Editor に貼り付けて手動で実行してもよい。
 
+-- Atlas より前から同じ DB に users という別のテーブルがあると、
+-- 下の CREATE TABLE IF NOT EXISTS が飛ばされて起動に失敗する（column "email" does not exist）。
+-- Atlas の users には必ず password_hash 列があるので、それが無い users は別物とみなし、
+-- 中身を残したまま users_legacy に名前を変えてから Atlas の users を作る。
+DO $$
+BEGIN
+  IF to_regclass('public.users') IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'password_hash'
+    )
+  THEN
+    IF to_regclass('public.users_legacy') IS NOT NULL THEN
+      RAISE EXCEPTION 'users テーブルが Atlas のものではありません。users_legacy も既にあるため自動で退避できません。Supabase で中身を確認してください';
+    END IF;
+    ALTER TABLE public.users RENAME TO users_legacy;
+    RAISE NOTICE '既存の users テーブルを users_legacy に名前を変えました';
+  END IF;
+END $$;
+
 -- ログインするユーザー（issue #25 / #31）。
 -- パスワードは scrypt でハッシュ化した文字列だけを保存する（平文は保存しない）。
 CREATE TABLE IF NOT EXISTS users (
