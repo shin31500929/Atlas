@@ -41,6 +41,24 @@ export class PostsController {
     });
   }
 
+  /**
+   * GET /posts/profile?limit=20&offset=0
+   * プロフィールの「投稿」タブ。自分の投稿を、タイムラインに出さない
+   * 記録中の投稿（写真・動画・コメント）も混ぜて新しい順に返す。
+   * （:id より前に置かないと "profile" が id 扱いになる）
+   */
+  @Get('profile')
+  findProfileFeed(
+    @CurrentUser() user: User,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.postsService.findProfileFeed(user.id, {
+      limit: limit === undefined ? undefined : Number(limit),
+      offset: offset === undefined ? undefined : Number(offset),
+    });
+  }
+
   /** GET /posts/:id 投稿1件の詳細（issue #27） */
   @Get(':id')
   findOne(@CurrentUser() user: User, @Param('id') id: string) {

@@ -28,7 +28,7 @@ export type MomentData = {
   recordedAt: string;
 };
 
-type MomentRow = {
+export type MomentRow = {
   id: string;
   record_id: string;
   client_id: string | null;
@@ -55,7 +55,7 @@ export type UploadedMedia = {
   mimetype: string;
 };
 
-const MOMENT_COLUMNS =
+export const MOMENT_COLUMNS =
   'id, record_id, client_id, comment, media_path, media_type, latitude, longitude, recorded_at';
 
 /** コメントの最大文字数 */
@@ -63,7 +63,7 @@ export const MAX_COMMENT_LENGTH = 2000;
 
 const isValidId = (id: string) => /^\d+$/.test(id);
 
-const toMoment = (row: MomentRow): MomentData => ({
+export const toMoment = (row: MomentRow): MomentData => ({
   id: String(row.id),
   recordId: String(row.record_id),
   clientId: row.client_id,
