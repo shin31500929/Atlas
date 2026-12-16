@@ -8,6 +8,7 @@
     "scheme": "atlastemp",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.shin31500929.atlas",
       "icon": "./assets/expo.icon",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "移動記録のために現在地を取得します。",
@@ -15,6 +16,7 @@
       }
     },
     "android": {
+      "package": "com.shin31500929.atlas",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
