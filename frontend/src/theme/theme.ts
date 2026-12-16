@@ -49,6 +49,14 @@ type AtlasColors = {
   border: string;
   /** 記録中・成功を表す色 */
   success: string;
+  /** カードを並べる画面の下地（カードより少し沈んだ色） */
+  canvas: string;
+  /** 下地の上に置くカードの色 */
+  card: string;
+  /** ブランド色をうすく敷いた面（統計タイル・タグなど） */
+  tint: string;
+  /** いいねのハート */
+  like: string;
 };
 
 export type AppTheme = MD3Theme & {
@@ -80,6 +88,10 @@ export const lightTheme: AppTheme = {
     textMuted: "#6B7974",
     border: "#A8BAB2",
     success: "#4CAF50",
+    canvas: "#F3F6F5",
+    card: "#FFFFFF",
+    tint: "#EAF4F3",
+    like: "#E0245E",
   },
   spacing,
   radius,
@@ -105,6 +117,10 @@ export const darkTheme: AppTheme = {
     textMuted: "#A9B6B1",
     border: "#3E4B47",
     success: "#81C784",
+    canvas: "#0C100F",
+    card: "#182020",
+    tint: "#1C2E2D",
+    like: "#FF6B8F",
   },
   spacing,
   radius,

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -25,7 +31,8 @@ import { API_URL } from "../../api/client";
 import { searchTags, type SearchScope, type TagCount } from "../../api/search";
 import type RootStackParamList from "../../navigation/type";
 import type TabParamList from "../../navigation/TabType";
-import { COLORS } from "../recording/constants";
+import { useAppTheme } from "../../theme/ThemeContext";
+import type { AppTheme } from "../../theme/theme";
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, "Search">,
@@ -68,38 +75,37 @@ function ModeCard({
   title,
   description,
   onPress,
-  disabled = false,
 }: {
   icon: IoniconName;
   title: string;
   description: string;
   onPress?: () => void;
-  disabled?: boolean;
 }) {
+  const { colors } = useAppTheme();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled}
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => [
-        styles.modeCard,
-        pressed && styles.modeCardPressed,
-        disabled && styles.modeCardDisabled,
-      ]}
+      accessibilityLabel={title}
+      style={({ pressed }) => [styles.modeCard, pressed && styles.pressed]}
     >
-      <Ionicons name={icon} size={26} color={COLORS.primary} />
-      <View style={styles.modeText}>
-        <Text style={styles.modeTitle}>{title}</Text>
-        <Text style={styles.modeDescription}>{description}</Text>
+      <View style={styles.modeIcon}>
+        <Ionicons name={icon} size={22} color={colors.primary} />
       </View>
-      {disabled ? null : (
-        <Ionicons name="chevron-forward" size={18} color={COLORS.border} />
-      )}
+      <Text style={styles.modeTitle} numberOfLines={1}>
+        {title}
+      </Text>
+      <Text style={styles.modeDescription} numberOfLines={2}>
+        {description}
+      </Text>
     </Pressable>
   );
 }
+
 function SearchScreen({ navigation, route }: Props) {
+  const { colors } = useAppTheme();
+  const styles = useStyles();
   const { width: windowWidth } = useWindowDimensions();
   // 広い画面ではタブが左に出るので、画面ではなくこの画面自体の幅で決める
   const [layoutWidth, setLayoutWidth] = useState<number | null>(null);
@@ -116,11 +122,7 @@ function SearchScreen({ navigation, route }: Props) {
 
   const match = exact ? "exact" : "partial";
   const searchingUsers = mode === "user" && !author;
-  const scope: SearchScope = author
-    ? "author"
-    : mode === "user"
-      ? "all"
-      : mode;
+  const scope: SearchScope = author ? "author" : mode === "user" ? "all" : mode;
   // 投稿検索に渡す語。ユーザーを探している間は投稿は探さない
   const postsQuery = author ? author.username : searchingUsers ? "" : query;
 
@@ -271,7 +273,8 @@ function SearchScreen({ navigation, route }: Props) {
               style={styles.chip}
               textStyle={styles.chipText}
             >
-              #{tag} {count}
+              #{tag}
+              <Text style={styles.tagCount}> {count}</Text>
             </Chip>
           ))}
         </View>
@@ -298,31 +301,41 @@ function SearchScreen({ navigation, route }: Props) {
         移動記録のタイトルやストーリーに入っている地名から投稿を探します。
       </Text>
     ) : (
-      <View style={styles.modes}>
-        <ModeCard
-          icon="person-outline"
-          title="ユーザー検索"
-          description="ユーザーを検索します"
-          onPress={() => chooseMode("user")}
-        />
-        <ModeCard
-          icon="pricetag-outline"
-          title="タグ検索"
-          description="タグから投稿を探します"
-          onPress={() => chooseMode("tag")}
-        />
-        <ModeCard
-          icon="location-outline"
-          title="地名検索"
-          description="地名から投稿を探します"
-          onPress={() => chooseMode("place")}
-        />
+      <View style={styles.idle}>
+        <Text style={styles.sectionTitle}>探しかた</Text>
+        <View style={styles.modes}>
+          <ModeCard
+            icon="person-outline"
+            title="ユーザー"
+            description="名前から人を探す"
+            onPress={() => chooseMode("user")}
+          />
+          <ModeCard
+            icon="pricetag-outline"
+            title="タグ"
+            description="#タグから投稿を探す"
+            onPress={() => chooseMode("tag")}
+          />
+          <ModeCard
+            icon="location-outline"
+            title="地名"
+            description="行った場所から探す"
+            onPress={() => chooseMode("place")}
+          />
+        </View>
+        {popularTags}
       </View>
     );
 
   const listPadding = [
     styles.listContent,
     { paddingHorizontal: horizontalPadding },
+  ];
+
+  // 投稿カードは左右に 12 の余白を自分で持っているので、そのぶん引く
+  const postListPadding = [
+    styles.listContent,
+    { paddingHorizontal: Math.max(0, horizontalPadding - 12) },
   ];
 
   const userList = (
@@ -348,10 +361,7 @@ function SearchScreen({ navigation, route }: Props) {
             setAuthor(user);
           }}
           accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.userRow,
-            pressed && styles.modeCardPressed,
-          ]}
+          style={({ pressed }) => [styles.userRow, pressed && styles.pressed]}
         >
           {user.avatarUrl ? (
             <Avatar.Image
@@ -366,15 +376,15 @@ function SearchScreen({ navigation, route }: Props) {
             <Avatar.Text
               size={44}
               label={(user.name || user.username).slice(0, 1)}
-              color={COLORS.white}
-              style={{ backgroundColor: COLORS.primary }}
+              color={colors.onPrimaryContainer}
+              style={{ backgroundColor: colors.primaryContainer }}
             />
           )}
-          <View style={styles.modeText}>
-            <Text style={styles.modeTitle}>{user.name}</Text>
-            <Text style={styles.modeDescription}>@{user.username}</Text>
+          <View style={styles.userText}>
+            <Text style={styles.userName}>{user.name}</Text>
+            <Text style={styles.userHandle}>@{user.username}</Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={COLORS.border} />
+          <Ionicons name="chevron-forward" size={18} color={colors.border} />
         </Pressable>
       )}
     />
@@ -388,7 +398,7 @@ function SearchScreen({ navigation, route }: Props) {
       keyExtractor={(item) => item.id}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={listPadding}
+      contentContainerStyle={hasQuery ? postListPadding : listPadding}
       columnWrapperStyle={columns > 1 ? styles.columnWrapper : undefined}
       onEndReached={() => void loadMore()}
       onEndReachedThreshold={0.5}
@@ -407,13 +417,15 @@ function SearchScreen({ navigation, route }: Props) {
       }
       ListFooterComponent={
         loadingMore ? (
-          <ActivityIndicator style={styles.footer} color={COLORS.primary} />
+          <ActivityIndicator style={styles.footer} color={colors.primary} />
         ) : null
       }
       renderItem={({ item }) => (
         <View style={columns > 1 ? styles.gridItem : undefined}>
           <PostCard
             userId={item.author?.name ?? "ゲスト"}
+            authorUsername={item.author?.username}
+            avatarUrl={item.author?.avatarUrl}
             content={item.content}
             postedAt={new Date(item.createdAt)}
             postedImage={item.imagePath}
@@ -457,123 +469,157 @@ function SearchScreen({ navigation, route }: Props) {
   );
 }
 
+function useStyles() {
+  const { colors } = useAppTheme();
+  return useMemo(() => makeStyles(colors), [colors]);
+}
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.white,
-  },
-  listContent: {
-    paddingTop: 4,
-    paddingBottom: 24,
-  },
-  controls: {
-    gap: 10,
-  },
-  controlsOuter: {
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  filterRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  chip: {
-    backgroundColor: "#F1F4F2",
-  },
-  chipSelected: {
-    backgroundColor: COLORS.gpsBadgeBg,
-  },
-  chipText: {
-    color: COLORS.text,
-    fontSize: 13,
-  },
-  count: {
-    flexShrink: 1,
-    fontSize: 12,
-    color: COLORS.label,
-  },
-  columnWrapper: {
-    gap: 16,
-  },
-  gridItem: {
-    flex: 1,
-  },
-  suggestions: {
-    gap: 12,
-    paddingTop: 8,
-  },
-  modes: {
-    gap: 12,
-    paddingTop: 8,
-  },
-  modeCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-    paddingVertical: 18,
-    paddingHorizontal: 18,
-    borderWidth: 1,
-    borderColor: "#E3E9E6",
-    borderRadius: 14,
-    backgroundColor: COLORS.white,
-  },
-  userRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    borderRadius: 12,
-  },
-  modeCardPressed: {
-    backgroundColor: "#F1F4F2",
-  },
-  modeCardDisabled: {
-    opacity: 0.5,
-  },
-  modeText: {
-    flex: 1,
-    gap: 4,
-  },
-  modeTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  modeDescription: {
-    fontSize: 12,
-    color: COLORS.label,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  tagWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  hint: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: COLORS.label,
-  },
-  empty: {
-    fontSize: 13,
-    color: COLORS.label,
-    textAlign: "center",
-    paddingVertical: 24,
-  },
-  error: {
-    fontSize: 13,
-    color: COLORS.stop,
-  },
-  footer: {
-    paddingVertical: 16,
-  },
-});
+const makeStyles = (colors: AppTheme["colors"]) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.canvas,
+    },
+    listContent: {
+      paddingTop: 4,
+      paddingBottom: 24,
+    },
+    controls: {
+      gap: 10,
+    },
+    controlsOuter: {
+      paddingTop: 12,
+      paddingBottom: 8,
+    },
+    filterRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    chip: {
+      backgroundColor: colors.card,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    chipSelected: {
+      backgroundColor: colors.tint,
+      borderColor: colors.primary,
+    },
+    chipText: {
+      color: colors.onSurface,
+      fontSize: 13,
+    },
+    tagCount: {
+      color: colors.textMuted,
+      fontSize: 12,
+    },
+    count: {
+      flexShrink: 1,
+      fontSize: 12,
+      color: colors.textMuted,
+    },
+    columnWrapper: {
+      gap: 16,
+    },
+    gridItem: {
+      flex: 1,
+    },
+    suggestions: {
+      gap: 12,
+      paddingTop: 8,
+    },
+    idle: {
+      gap: 12,
+      paddingTop: 8,
+    },
+    modes: {
+      flexDirection: "row",
+      gap: 10,
+      marginBottom: 12,
+    },
+    modeCard: {
+      flex: 1,
+      paddingVertical: 14,
+      paddingHorizontal: 12,
+      borderRadius: 16,
+      backgroundColor: colors.card,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.surfaceVariant,
+      gap: 4,
+    },
+    modeIcon: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: colors.tint,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 6,
+    },
+    modeTitle: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: colors.onSurface,
+    },
+    modeDescription: {
+      fontSize: 11,
+      lineHeight: 15,
+      color: colors.textMuted,
+    },
+    userRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      paddingVertical: 12,
+      paddingHorizontal: 12,
+      marginBottom: 8,
+      borderRadius: 14,
+      backgroundColor: colors.card,
+    },
+    pressed: {
+      opacity: 0.7,
+    },
+    userText: {
+      flex: 1,
+      gap: 2,
+    },
+    userName: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: colors.onSurface,
+    },
+    userHandle: {
+      fontSize: 12,
+      color: colors.textMuted,
+    },
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: colors.onSurface,
+    },
+    tagWrap: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    hint: {
+      fontSize: 12,
+      lineHeight: 18,
+      color: colors.textMuted,
+    },
+    empty: {
+      fontSize: 13,
+      color: colors.textMuted,
+      textAlign: "center",
+      paddingVertical: 24,
+    },
+    error: {
+      fontSize: 13,
+      color: colors.error,
+    },
+    footer: {
+      paddingVertical: 16,
+    },
+  });
 
 export default SearchScreen;

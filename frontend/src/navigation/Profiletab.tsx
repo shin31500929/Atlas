@@ -1,12 +1,17 @@
+import { useMemo } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
-import { COLORS } from "../screens/recording/constants";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
+import { useAppTheme } from "../theme/ThemeContext";
+import type { AppTheme } from "../theme/theme";
 
 export type ProfileTabKey = "Post" | "Like" | "Saved";
 
-const TABS: { key: ProfileTabKey; label: string }[] = [
-  { key: "Post", label: "投稿" },
-  { key: "Like", label: "いいね" },
-  { key: "Saved", label: "保存済み" },
+type IconName = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
+
+const TABS: { key: ProfileTabKey; label: string; icon: IconName }[] = [
+  { key: "Post", label: "投稿", icon: "view-grid-outline" },
+  { key: "Like", label: "いいね", icon: "heart-outline" },
+  { key: "Saved", label: "保存済み", icon: "bookmark-outline" },
 ];
 
 type Props = {
@@ -16,10 +21,14 @@ type Props = {
 
 /** プロフィール画面の「投稿 / いいね / 保存済み」切り替えタブ */
 function ProfileTabs({ selected, onChange }: Props) {
+  const { colors } = useAppTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
+
   return (
     <View style={styles.row} accessibilityRole="tablist">
       {TABS.map((tab) => {
         const active = tab.key === selected;
+        const color = active ? colors.primary : colors.textMuted;
         return (
           <Pressable
             key={tab.key}
@@ -28,7 +37,10 @@ function ProfileTabs({ selected, onChange }: Props) {
             accessibilityState={{ selected: active }}
             style={[styles.tab, active && styles.tabActive]}
           >
-            <Text style={[styles.label, active && styles.labelActive]}>
+            <MaterialCommunityIcons name={tab.icon} size={16} color={color} />
+            <Text
+              style={[styles.label, { color }, active && styles.labelActive]}
+            >
               {tab.label}
             </Text>
           </Pressable>
@@ -38,30 +50,32 @@ function ProfileTabs({ selected, onChange }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
-  },
-  tab: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 12,
-    borderBottomWidth: 2,
-    borderBottomColor: "transparent",
-  },
-  tabActive: {
-    borderBottomColor: COLORS.primary,
-  },
-  label: {
-    fontSize: 16,
-    color: COLORS.label,
-  },
-  labelActive: {
-    color: COLORS.primary,
-    fontWeight: "600",
-  },
-});
+const makeStyles = (colors: AppTheme["colors"]) =>
+  StyleSheet.create({
+    row: {
+      flexDirection: "row",
+      backgroundColor: colors.surfaceVariant,
+      borderRadius: 14,
+      padding: 4,
+    },
+    tab: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      paddingVertical: 9,
+      borderRadius: 10,
+    },
+    tabActive: {
+      backgroundColor: colors.card,
+    },
+    label: {
+      fontSize: 14,
+    },
+    labelActive: {
+      fontWeight: "700",
+    },
+  });
 
 export default ProfileTabs;
