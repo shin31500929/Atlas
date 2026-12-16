@@ -8,6 +8,7 @@ import {
   Text,
 } from "react-native-paper";
 import { useAppTheme } from "../theme/ThemeContext";
+import DeleteButton from "./DeleteButton";
 import { API_URL } from "../api/client";
 import type { PostTrip } from "../api/posts";
 import { COLORS } from "../screens/recording/constants";
@@ -62,6 +63,8 @@ type Props = {
   /** お気に入り（🔖 保存済み）か。onFavorite を渡したときだけ🔖ボタンを出す */
   favorited?: boolean;
   onFavorite?: () => void;
+  /** 自分の投稿だけ渡す。渡すと🗑ボタンを出し、確認のあと呼ぶ（失敗したら throw） */
+  onDelete?: () => Promise<void>;
 };
 
 const PostCard = (props: Props) => {
@@ -205,6 +208,16 @@ const PostCard = (props: Props) => {
             accessibilityState={{ selected: !!props.favorited }}
             style={{ marginLeft: "auto", marginRight: 0 }}
           />
+        ) : null}
+        {props.onDelete ? (
+          <View
+            style={{
+              marginLeft: props.onFavorite ? 0 : "auto",
+              marginRight: 4,
+            }}
+          >
+            <DeleteButton onConfirm={props.onDelete} />
+          </View>
         ) : null}
       </PaperCard.Actions>
     </PaperCard>

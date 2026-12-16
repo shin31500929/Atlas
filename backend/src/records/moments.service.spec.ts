@@ -148,4 +148,41 @@ describe('MomentsService', () => {
     expect(result).toHaveLength(1);
     expect(await service.findAll('9', 'local-1')).toEqual([]);
   });
+
+  it('一覧には自分の記録の投稿かどうか（isMine）が付く', async () => {
+    query.mockResolvedValueOnce([{ ...row, is_mine: true }]);
+
+    const [moment] = await service.findAll('9', '1');
+
+    expect(moment.isMine).toBe(true);
+  });
+
+  describe('remove', () => {
+    it('自分の記録の投稿を消し、写真のファイルも消す', async () => {
+      query.mockResolvedValueOnce([{ media_path: '/moments/a.jpg' }]);
+
+      await service.remove('9', '1', '5');
+
+      const [sql, params] = query.mock.calls[0];
+      expect(sql).toContain('DELETE FROM record_moments');
+      expect(sql).toContain('r.user_id = $3');
+      expect(params).toEqual(['5', '1', '9']);
+      expect(unlinkMock).toHaveBeenCalledWith(
+        expect.stringMatching(/uploads[\\/]moments[\\/]a\.jpg$/),
+      );
+    });
+
+    it('他人の記録・無い投稿は 404（ファイルは消さない）', async () => {
+      query.mockResolvedValueOnce([]);
+
+      await expect(service.remove('9', '1', '5')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(service.remove('9', '1', 'abc')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(unlinkMock).not.toHaveBeenCalled();
+    });
+  });
 });

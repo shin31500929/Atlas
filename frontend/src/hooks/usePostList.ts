@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { getErrorMessage } from "../api/client";
 import {
+  deletePost,
   getPosts,
   likePost,
   POSTS_PAGE_SIZE,
@@ -195,6 +196,13 @@ export function usePostList({
     [pageSize, posts],
   );
 
+  /** 自分の投稿を削除して一覧からも消す（失敗したら throw） */
+  const removePost = useCallback(async (id: string) => {
+    await deletePost(id);
+    setPosts((prev) => prev.filter((post) => post.id !== id));
+    offsetRef.current = Math.max(0, offsetRef.current - 1);
+  }, []);
+
   return {
     posts,
     loading,
@@ -205,5 +213,6 @@ export function usePostList({
     reload,
     loadMore,
     toggleLike,
+    removePost,
   };
 }

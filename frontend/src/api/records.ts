@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 import { API_URL, apiClient } from './client';
+import type { ProfileFeedItem } from './posts';
+import { cacheKeys, updateCached } from '../state/queryCache';
 
 export const getRecords = async () => {
   const response = await apiClient.get('/records');
@@ -145,6 +147,8 @@ export type RecordMoment = {
   longitude: number | null;
   /** ISO 8601 */
   recordedAt: string;
+  /** 自分の記録の投稿か（GET /records/:id/moments だけ入る） */
+  isMine?: boolean;
 };
 
 export type RecordMomentInput = {
@@ -220,4 +224,20 @@ export const getRecordMoments = async (
 };
 
 /** サーバーに置いた写真・動画の URL */
+/** 自分の記録の投稿を1件削除する（DELETE /records/:id/moments/:momentId） */
+export const deleteRecordMoment = async (
+  recordId: string,
+  momentId: string,
+): Promise<void> => {
+  await apiClient.delete(
+    `/records/${encodeURIComponent(recordId)}/moments/${encodeURIComponent(momentId)}`,
+  );
+  // プロフィールの「投稿」タブにも出ているので消しておく
+  updateCached<ProfileFeedItem[]>(cacheKeys.profileFeed, (list) =>
+    list.filter(
+      (item) => item.type !== "moment" || item.moment.id !== momentId,
+    ),
+  );
+};
+
 export const momentMediaUrl = (mediaPath: string) => `${API_URL}${mediaPath}`;

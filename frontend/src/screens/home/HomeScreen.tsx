@@ -34,6 +34,7 @@ function HomeScreen({ navigation }: Props) {
     reload,
     loadMore,
     toggleLike,
+    removePost,
   } = usePostList();
   const { colors } = useAppTheme();
   const favoriteIds = useFavoriteIds();
@@ -104,6 +105,7 @@ function HomeScreen({ navigation }: Props) {
             onLike={() => void toggleLike(item.id)}
             favorited={favoriteIds.has(item.id)}
             onFavorite={() => void toggleFavorite(item.id)}
+            onDelete={item.isMine ? () => removePost(item.id) : undefined}
           />
         )}
       />

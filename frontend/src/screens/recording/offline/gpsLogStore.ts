@@ -396,6 +396,30 @@ export function findUnsentMomentsForRecord(
   });
 }
 
+/**
+ * まだ送っていない投稿を、送らずに消す（ユーザーが削除したとき）。
+ * 記録 ID は端末の ID でもサーバーの ID でもよい。消した投稿を返す（写真・動画の後片付け用）。
+ */
+export async function discardUnsentMoment(
+  recordId: string,
+  clientId: string,
+): Promise<PendingMoment | null> {
+  const log = (await withLock(readIndex)).find(
+    (item) => item.localId === recordId || item.serverId === recordId,
+  );
+  if (!log) {
+    return null;
+  }
+  const target =
+    (await getUnsentMoments(log.localId)).find(
+      (moment) => moment.clientId === clientId,
+    ) ?? null;
+  if (target) {
+    await removePendingMoment(log.localId, clientId);
+  }
+  return target;
+}
+
 export type GpsLogSummary = {
   /** サーバーに送り切れていないログの数 */
   pendingLogs: number;

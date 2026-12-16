@@ -37,7 +37,7 @@ function RecordingMapScreen({ route }: Props) {
   // 記録中の投稿（写真・動画・コメント）。サンプルの記録には無い
   const momentsRecordId =
     trip?.id && trip.id !== MOCK_TRIP.id ? trip.id : recordId;
-  const { moments } = useRecordMoments(momentsRecordId);
+  const { moments, removeMoment } = useRecordMoments(momentsRecordId);
   const momentPins = useMemo<MomentPin[]>(
     () =>
       moments.flatMap((moment, index) =>
@@ -157,6 +157,7 @@ function RecordingMapScreen({ route }: Props) {
             <MomentList
               moments={moments}
               startedAt={trip?.startedAt}
+              onDelete={removeMoment}
             />
           </View>
         ) : null}
