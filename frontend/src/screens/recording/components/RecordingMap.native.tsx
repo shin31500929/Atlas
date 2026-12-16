@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from "react-native-maps";
-import type { GeoPoint, LatLng } from "../types";
+import type { GeoPoint, LatLng, MomentPin } from "../types";
 import { COLORS } from "../constants";
 import { useNetworkState } from "expo-network";
 import { isOnline } from "../offline/gpsLogSync";
@@ -10,6 +10,8 @@ import OfflineTileLayer, { OfflineTileAttribution } from "./OfflineTileLayer";
 type RecordingMapProps = {
   route: GeoPoint[];
   goalLocation?: LatLng;
+  /** 記録中に投稿した場所（番号は投稿一覧とそろえる） */
+  moments?: MomentPin[];
 };
 
 const DEFAULT_REGION = {
@@ -66,7 +68,7 @@ function buildSafeRegion(points: LatLng[]) {
   return { latitude, longitude, latitudeDelta, longitudeDelta };
 }
 
-function RecordingMap({ route, goalLocation }: RecordingMapProps) {
+function RecordingMap({ route, goalLocation, moments }: RecordingMapProps) {
   const mapRef = useRef<MapView>(null);
   // オフラインのときは、端末に保存しておいた地図を重ねる
   const offline = !isOnline(useNetworkState());
@@ -140,6 +142,17 @@ function RecordingMap({ route, goalLocation }: RecordingMapProps) {
         ) : end && coordinates.length > 1 ? (
           <Marker coordinate={end} pinColor="red" title="終点" />
         ) : null}
+        {moments?.map((moment, index) =>
+          isValidCoord(moment) ? (
+            <Marker
+              key={moment.key}
+              coordinate={{ latitude: moment.latitude, longitude: moment.longitude }}
+              pinColor={COLORS.primary}
+              title={moment.label ?? `投稿 ${index + 1}`}
+              description={moment.comment || undefined}
+            />
+          ) : null,
+        )}
       </MapView>
       <OfflineTileAttribution visible={offline} />
     </View>

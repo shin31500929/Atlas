@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet } from "react-native";
-import type { GeoPoint, LatLng } from "../types";
+import type { GeoPoint, LatLng, MomentPin } from "../types";
 import { COLORS } from "../constants";
 
 type LiveRecordingMapProps = {
@@ -7,6 +7,7 @@ type LiveRecordingMapProps = {
   startLocation?: LatLng;
   goalLocation?: LatLng;
   offline: boolean;
+  moments?: MomentPin[];
 };
 
 /** Web では react-native-maps が使えないので、地点数だけ出す */
