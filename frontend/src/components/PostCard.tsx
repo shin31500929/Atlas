@@ -1,47 +1,51 @@
-import { useState } from "react";
-import { ImageSourcePropType, View, StyleSheet, Pressable } from "react-native";
 import {
-  Avatar,
-  Button,
-  Card as PaperCard,
-  IconButton,
+  Image,
+  ImageSourcePropType,
+  Pressable,
+  StyleSheet,
   Text,
-} from "react-native-paper";
+  View,
+} from "react-native";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useAppTheme } from "../theme/ThemeContext";
 import { API_URL } from "../api/client";
 import type { PostTrip } from "../api/posts";
-import { COLORS } from "../screens/recording/constants";
 import {
   formatDistance,
   formatElapsedTime,
   formatSpeed,
 } from "../screens/recording/utils";
 
+/**
+ * 投稿した時刻を「たった今 / 5分前 / 3時間前 / 12月13日」の形にする。
+ * 年が違うときだけ年も付ける。
+ */
 export function CalcDiffTime(postedAt: Date) {
-  const options = {
-    weekday: "short" as const,
-    year: "numeric" as const,
-    month: "long" as const,
-    day: "numeric" as const,
-  };
-
   const now = new Date();
-  const currentTime = now.getTime();
-  const postedAtTime = postedAt.getTime();
-
-  const diffHh = Math.floor((currentTime - postedAtTime) / (1000 * 60 * 60));
-
-  const diffMm = Math.floor((currentTime - postedAtTime) / (1000 * 60));
+  const diffMs = now.getTime() - postedAt.getTime();
+  const diffMm = Math.floor(diffMs / (1000 * 60));
+  const diffHh = Math.floor(diffMs / (1000 * 60 * 60));
 
   if (diffHh >= 24) {
-    return postedAt.toLocaleString("ja-JP", options);
+    const sameYear = postedAt.getFullYear() === now.getFullYear();
+    return postedAt.toLocaleDateString("ja-JP", {
+      ...(sameYear ? {} : { year: "numeric" as const }),
+      month: "long",
+      day: "numeric",
+    });
   }
-
   if (diffHh >= 1) {
     return `${diffHh}時間前`;
   }
+  if (diffMm >= 1) {
+    return `${diffMm}分前`;
+  }
+  return "たった今";
+}
 
-  return `${diffMm}分前`;
+/** サーバーの相対パスなら API の URL を前に付ける */
+function toUri(path: string) {
+  return path.startsWith("http") ? path : `${API_URL}${path}`;
 }
 
 type Props = {
@@ -53,6 +57,10 @@ type Props = {
   likeCount: number;
   liked: boolean;
   onLike: () => void;
+  /** 投稿者の @ユーザー名（あれば名前の横に出す） */
+  authorUsername?: string | null;
+  /** 投稿者のアイコン画像（無ければ名前の頭文字を出す） */
+  avatarUrl?: string | null;
   /** 移動記録から投稿されたものだけ入る */
   trip?: PostTrip | null;
   /** 移動記録の詳細を開く。記録が辿れる投稿だけ渡される */
@@ -64,191 +72,328 @@ type Props = {
   onFavorite?: () => void;
 };
 
-const PostCard = (props: Props) => {
-  const theme = useAppTheme();
-  const [randomAvatar] = useState(
-    `https://picsum.photos/100/100?random=${Math.random()}`,
-  );
+type IconName = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
 
-  const imageUri = props.postedImage
-    ? props.postedImage.startsWith("http")
-      ? props.postedImage
-      : `${API_URL}${props.postedImage}`
-    : null;
+function TripStat({ icon, text }: { icon: IconName; text: string }) {
+  const { colors } = useAppTheme();
+  return (
+    <View style={styles.tripStat}>
+      <MaterialCommunityIcons name={icon} size={15} color={colors.primary} />
+      <Text style={[styles.tripStatText, { color: colors.onSurface }]}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * タイムライン・検索・プロフィールに並べる投稿カード。
+ * 上から「投稿者 → 本文 → 写真 → 移動の記録 → いいね・保存」の順に出す。
+ */
+const PostCard = (props: Props) => {
+  const { colors } = useAppTheme();
+  const imageUri = props.postedImage ? toUri(props.postedImage) : null;
+  const avatarSource: ImageSourcePropType | null = props.iconImage
+    ? props.iconImage
+    : props.avatarUrl
+      ? { uri: toUri(props.avatarUrl) }
+      : null;
+  const initial = props.userId.trim().slice(0, 1) || "?";
 
   return (
-    <PaperCard
+    <Pressable
       onPress={props.onPress}
-      style={{
-        backgroundColor: "transparent",
-        marginVertical: 4,
-      }}
+      disabled={!props.onPress}
+      style={({ pressed }) => [
+        styles.card,
+        { backgroundColor: colors.card, borderColor: colors.surfaceVariant },
+        pressed && { opacity: 0.92 },
+      ]}
     >
-      <PaperCard.Title
-        title={props.userId}
-        subtitle={CalcDiffTime(props.postedAt)}
-        titleStyle={{
-          fontSize: 14,
-        }}
-        subtitleStyle={{
-          fontSize: 11,
-        }}
-        leftStyle={{
-          marginRight: 10,
-          marginHorizontal: 0,
-        }}
-        left={(imageProps) => {
-          if (props.iconImage) {
-            return (
-              <Avatar.Image
-                {...imageProps}
-                source={props.iconImage}
-                size={36}
-              />
-            );
-          }
-
-          return (
-            <Avatar.Image
-              {...imageProps}
-              source={{
-                uri: randomAvatar,
-              }}
-              size={36}
-            />
-          );
-        }}
-      />
-
-      {imageUri && (
-        <PaperCard.Cover
-          source={{
-            uri: imageUri,
-          }}
-          style={{
-            height: 150,
-          }}
-        />
-      )}
-
-      <PaperCard.Content
-        style={{
-          paddingVertical: 6,
-        }}
-      >
-        <Text
-          variant="bodyMedium"
-          style={{
-            color: theme.colors.onSurface,
-            fontSize: 13,
-          }}
-        >
-          {props.content}
-        </Text>
-
-        {/* 移動記録から投稿されたものは、距離・最高速度・移動時間を出す。
-            記録が辿れる場合はタップで詳細（地図つき）へ */}
-        {props.trip ? (
-          <Pressable
-            onPress={props.onOpenTrip}
-            disabled={!props.onOpenTrip}
-            style={({ pressed }) => [
-              styles.tripBox,
-              props.onOpenTrip && pressed ? styles.tripBoxPressed : null,
+      <View style={styles.headerRow}>
+        {avatarSource ? (
+          <Image source={avatarSource} style={styles.avatar} />
+        ) : (
+          <View
+            style={[
+              styles.avatar,
+              styles.avatarFallback,
+              { backgroundColor: colors.primaryContainer },
             ]}
           >
-            <View style={styles.tripStatsRow}>
-              <Text style={styles.tripStat}>
-                {formatDistance(props.trip.distanceKm)} km
-              </Text>
-              <Text style={styles.tripDot}>·</Text>
-              <Text style={styles.tripStat}>
-                最高 {formatSpeed(props.trip.maxSpeedKmh)} km/h
-              </Text>
-              <Text style={styles.tripDot}>·</Text>
-              <Text style={styles.tripStat}>
-                {formatElapsedTime(props.trip.elapsedMs)}
-              </Text>
-            </View>
-            {props.trip.tags && props.trip.tags.length > 0 ? (
-              <Text style={styles.tripTags} numberOfLines={1}>
-                {props.trip.tags.map((tag) => `#${tag}`).join(" ")}
-              </Text>
-            ) : null}
-            {props.onOpenTrip ? (
-              <Text style={styles.tripLink}>移動の詳細を見る ›</Text>
-            ) : null}
-          </Pressable>
-        ) : null}
-      </PaperCard.Content>
+            <Text
+              style={[styles.avatarText, { color: colors.onPrimaryContainer }]}
+            >
+              {initial}
+            </Text>
+          </View>
+        )}
+        <View style={styles.headerText}>
+          <Text
+            style={[styles.name, { color: colors.onSurface }]}
+            numberOfLines={1}
+          >
+            {props.userId}
+          </Text>
+          <Text
+            style={[styles.meta, { color: colors.textMuted }]}
+            numberOfLines={1}
+          >
+            {props.authorUsername ? `@${props.authorUsername} · ` : ""}
+            {CalcDiffTime(props.postedAt)}
+          </Text>
+        </View>
+      </View>
 
-      <PaperCard.Actions
-        style={{
-          paddingVertical: 0,
-          minHeight: 40,
-        }}
-      >
-        <Button onPress={props.onLike} compact>
-          {props.liked ? "♥" : "♡"} {props.likeCount}
-        </Button>
+      {props.content ? (
+        <Text style={[styles.content, { color: colors.onSurface }]}>
+          {props.content}
+        </Text>
+      ) : null}
+
+      {imageUri ? (
+        <Image
+          source={{ uri: imageUri }}
+          style={[styles.image, { backgroundColor: colors.surfaceVariant }]}
+          resizeMode="cover"
+        />
+      ) : null}
+
+      {/* 移動記録から投稿されたものは、距離・最高速度・移動時間を出す。
+          記録が辿れる場合はタップで詳細（地図つき）へ */}
+      {props.trip ? (
+        <Pressable
+          onPress={props.onOpenTrip}
+          disabled={!props.onOpenTrip}
+          accessibilityRole={props.onOpenTrip ? "link" : undefined}
+          style={({ pressed }) => [
+            styles.tripBox,
+            { backgroundColor: colors.tint },
+            props.onOpenTrip && pressed ? { opacity: 0.75 } : null,
+          ]}
+        >
+          <View style={styles.tripStatsRow}>
+            <TripStat
+              icon="map-marker-distance"
+              text={`${formatDistance(props.trip.distanceKm)} km`}
+            />
+            <TripStat
+              icon="speedometer"
+              text={`最高 ${formatSpeed(props.trip.maxSpeedKmh)} km/h`}
+            />
+            <TripStat
+              icon="clock-outline"
+              text={formatElapsedTime(props.trip.elapsedMs)}
+            />
+          </View>
+          {props.trip.tags && props.trip.tags.length > 0 ? (
+            <View style={styles.tagRow}>
+              {props.trip.tags.map((tag) => (
+                <Text
+                  key={tag}
+                  style={[
+                    styles.tag,
+                    { color: colors.primary, backgroundColor: colors.card },
+                  ]}
+                  numberOfLines={1}
+                >
+                  #{tag}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          {props.onOpenTrip ? (
+            <View style={styles.tripLinkRow}>
+              <MaterialCommunityIcons
+                name="map-outline"
+                size={14}
+                color={colors.primary}
+              />
+              <Text style={[styles.tripLink, { color: colors.primary }]}>
+                移動の詳細を見る
+              </Text>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={16}
+                color={colors.primary}
+              />
+            </View>
+          ) : null}
+        </Pressable>
+      ) : null}
+
+      <View style={styles.actions}>
+        <Pressable
+          onPress={props.onLike}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={props.liked ? "いいねを取り消す" : "いいね"}
+          accessibilityState={{ selected: props.liked }}
+          style={({ pressed }) => [
+            styles.actionButton,
+            pressed && styles.actionPressed,
+          ]}
+        >
+          <MaterialCommunityIcons
+            name={props.liked ? "heart" : "heart-outline"}
+            size={20}
+            color={props.liked ? colors.like : colors.textMuted}
+          />
+          <Text
+            style={[
+              styles.actionText,
+              { color: props.liked ? colors.like : colors.textMuted },
+            ]}
+          >
+            {props.likeCount}
+          </Text>
+        </Pressable>
+
+        <View style={styles.actionsSpacer} />
+
         {props.onFavorite ? (
-          <IconButton
-            icon={props.favorited ? "bookmark" : "bookmark-outline"}
-            iconColor={
-              props.favorited ? theme.colors.primary : theme.colors.textMuted
-            }
-            size={22}
+          <Pressable
             onPress={props.onFavorite}
+            hitSlop={8}
+            accessibilityRole="button"
             accessibilityLabel={
               props.favorited ? "保存済みから外す" : "保存する"
             }
             accessibilityState={{ selected: !!props.favorited }}
-            style={{ marginLeft: "auto", marginRight: 0 }}
-          />
+            style={({ pressed }) => [
+              styles.actionButton,
+              pressed && styles.actionPressed,
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={props.favorited ? "bookmark" : "bookmark-outline"}
+              size={20}
+              color={props.favorited ? colors.primary : colors.textMuted}
+            />
+          </Pressable>
         ) : null}
-      </PaperCard.Actions>
-    </PaperCard>
+      </View>
+    </Pressable>
   );
 };
 
+const AVATAR_SIZE = 40;
+
 const styles = StyleSheet.create({
+  card: {
+    marginHorizontal: 12,
+    marginVertical: 6,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 6,
+    gap: 10,
+  },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  avatar: {
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: AVATAR_SIZE / 2,
+  },
+  avatarFallback: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: {
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  headerText: {
+    flex: 1,
+    gap: 1,
+  },
+  name: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  meta: {
+    fontSize: 12,
+  },
+  content: {
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  image: {
+    width: "100%",
+    aspectRatio: 4 / 3,
+    borderRadius: 12,
+  },
   tripBox: {
-    marginTop: 8,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    gap: 4,
-    backgroundColor: COLORS.white,
+    gap: 8,
   },
   tripStatsRow: {
     flexDirection: "row",
-    alignItems: "center",
     flexWrap: "wrap",
-    gap: 4,
+    columnGap: 14,
+    rowGap: 4,
   },
   tripStat: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  tripStatText: {
     fontSize: 13,
-    color: COLORS.text,
     fontWeight: "600",
   },
-  tripDot: {
-    fontSize: 13,
-    color: COLORS.border,
+  tagRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
   },
-  tripBoxPressed: {
-    backgroundColor: COLORS.gpsBadgeBg,
-  },
-  tripTags: {
+  tag: {
     fontSize: 12,
-    color: COLORS.primary,
+    fontWeight: "600",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  tripLinkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   tripLink: {
     fontSize: 12,
+    fontWeight: "700",
+  },
+  actions: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: -6,
+  },
+  actionsSpacer: {
+    flex: 1,
+  },
+  actionButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    borderRadius: 16,
+    minHeight: 36,
+  },
+  actionPressed: {
+    opacity: 0.6,
+  },
+  actionText: {
+    fontSize: 13,
     fontWeight: "600",
-    color: COLORS.primary,
-    marginTop: 2,
   },
 });
 

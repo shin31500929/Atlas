@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -12,11 +12,13 @@ import type { CompositeScreenProps } from "@react-navigation/native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
-import { COLORS, MOCK_TRIP } from "./constants";
+import { MOCK_TRIP } from "./constants";
 import { listTripRecords } from "./repository/tripRepository";
 import type { TripRecord } from "./types";
 import type RootStackParamList from "../../navigation/type";
 import type TabParamList from "../../navigation/TabType";
+import { useAppTheme } from "../../theme/ThemeContext";
+import type { AppTheme } from "../../theme/theme";
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, "Recording">,
@@ -123,7 +125,35 @@ function formatHours(ms: number): string {
  * 大きな「記録を開始」ボタンから目的地の設定へ進む。
  * 個々の記録はタイムライン・検索・プロフィールの投稿から開く。
  */
+type IconName = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
+
+function StatTile({
+  icon,
+  value,
+  label,
+  styles,
+  color,
+}: {
+  icon: IconName;
+  value: string;
+  label: string;
+  styles: ReturnType<typeof makeStyles>;
+  color: string;
+}) {
+  return (
+    <View style={styles.tile}>
+      <MaterialCommunityIcons name={icon} size={18} color={color} />
+      <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={styles.tileLabel}>{label}</Text>
+    </View>
+  );
+}
+
 function RecordingTabScreen({ navigation }: Props) {
+  const { colors } = useAppTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [summary, setSummary] = useState<Summary>(() => summarizeMonth([]));
   const [loading, setLoading] = useState(true);
   const [fromServer, setFromServer] = useState(true);
@@ -156,52 +186,70 @@ function RecordingTabScreen({ navigation }: Props) {
   );
 
   const maxBarKm = Math.max(...summary.week.map((day) => day.distanceKm), 0);
+  const weekKm = summary.week.reduce((sum, day) => sum + day.distanceKm, 0);
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-    >
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.titleRow}>
         <Text style={styles.monthLabel}>{summary.month}月の移動</Text>
         {!loading && !fromServer ? (
-          <Text style={styles.offlineBadge}>オフライン表示</Text>
+          <View style={styles.offlineBadge}>
+            <MaterialCommunityIcons
+              name="cloud-off-outline"
+              size={13}
+              color={colors.error}
+            />
+            <Text style={styles.offlineText}>オフライン表示</Text>
+          </View>
         ) : null}
       </View>
 
       {loading ? (
         <View style={styles.loading}>
-          <ActivityIndicator color={COLORS.primary} />
+          <ActivityIndicator color={colors.primary} />
         </View>
       ) : (
         <>
-          <Text style={styles.headline}>
-            {summary.count === 0
-              ? "今月はまだ記録がありません"
-              : `${summary.distanceKm.toFixed(1)} km 移動しました`}
-          </Text>
+          {summary.count === 0 ? (
+            <Text style={styles.headlineEmpty}>今月はまだ記録がありません</Text>
+          ) : (
+            <View style={styles.headlineRow}>
+              <Text style={styles.headlineValue}>
+                {summary.distanceKm.toFixed(1)}
+              </Text>
+              <Text style={styles.headlineUnit}>km 移動しました</Text>
+            </View>
+          )}
 
           <View style={styles.tiles}>
-            <View style={styles.tile}>
-              <Text style={styles.tileValue}>{summary.count}</Text>
-              <Text style={styles.tileLabel}>回の記録</Text>
-            </View>
-            <View style={styles.tile}>
-              <Text style={styles.tileValue}>
-                {formatHours(summary.elapsedMs)}
-              </Text>
-              <Text style={styles.tileLabel}>移動時間</Text>
-            </View>
-            <View style={styles.tile}>
-              <Text style={styles.tileValue}>
-                {Math.round(summary.maxSpeedKmh)}
-              </Text>
-              <Text style={styles.tileLabel}>最高 km/h</Text>
-            </View>
+            <StatTile
+              icon="flag-checkered"
+              value={`${summary.count}`}
+              label="回の記録"
+              styles={styles}
+              color={colors.primary}
+            />
+            <StatTile
+              icon="clock-outline"
+              value={formatHours(summary.elapsedMs)}
+              label="移動時間"
+              styles={styles}
+              color={colors.primary}
+            />
+            <StatTile
+              icon="speedometer"
+              value={`${Math.round(summary.maxSpeedKmh)}`}
+              label="最高 km/h"
+              styles={styles}
+              color={colors.primary}
+            />
           </View>
 
           <View style={styles.chart}>
-            <Text style={styles.chartTitle}>この1週間（km）</Text>
+            <View style={styles.chartHeader}>
+              <Text style={styles.chartTitle}>この1週間</Text>
+              <Text style={styles.chartTotal}>合計 {weekKm.toFixed(1)} km</Text>
+            </View>
             <View style={styles.bars}>
               {summary.week.map((day) => (
                 <View key={day.key} style={styles.barColumn}>
@@ -215,14 +263,12 @@ function RecordingTabScreen({ navigation }: Props) {
                       {
                         height:
                           maxBarKm > 0 && day.distanceKm > 0
-                            ? Math.max(4, (day.distanceKm / maxBarKm) * 72)
-                            : 2,
+                            ? Math.max(6, (day.distanceKm / maxBarKm) * 88)
+                            : 4,
                       },
                     ]}
                   />
-                  <Text
-                    style={[styles.dayLabel, day.isToday && styles.today]}
-                  >
+                  <Text style={[styles.dayLabel, day.isToday && styles.today]}>
                     {day.label}
                   </Text>
                 </View>
@@ -247,7 +293,7 @@ function RecordingTabScreen({ navigation }: Props) {
               <MaterialCommunityIcons
                 name="map-marker-radius"
                 size={28}
-                color={COLORS.white}
+                color={colors.onPrimary}
               />
               <Text style={styles.startText}>記録を開始</Text>
               <Text style={styles.startSub}>目的地を設定</Text>
@@ -259,145 +305,182 @@ function RecordingTabScreen({ navigation }: Props) {
   );
 }
 
-const TILE_BG = "#F2F7F6";
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.white,
-  },
-  content: {
-    padding: 16,
-    paddingBottom: 32,
-  },
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  monthLabel: {
-    fontSize: 13,
-    color: COLORS.label,
-  },
-  offlineBadge: {
-    fontSize: 12,
-    color: COLORS.stop,
-  },
-  loading: {
-    height: 260,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headline: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: COLORS.text,
-    marginTop: 4,
-    marginBottom: 16,
-  },
-  tiles: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 12,
-  },
-  tile: {
-    flex: 1,
-    backgroundColor: TILE_BG,
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-  },
-  tileValue: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: COLORS.primary,
-  },
-  tileLabel: {
-    fontSize: 11,
-    color: COLORS.label,
-    marginTop: 2,
-  },
-  chart: {
-    backgroundColor: TILE_BG,
-    borderRadius: 14,
-    padding: 12,
-  },
-  chartTitle: {
-    fontSize: 12,
-    color: COLORS.label,
-  },
-  bars: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    marginTop: 8,
-  },
-  barColumn: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "flex-end",
-  },
-  barValue: {
-    fontSize: 9,
-    color: COLORS.label,
-    marginBottom: 2,
-    height: 12,
-  },
-  bar: {
-    width: "100%",
-    backgroundColor: "#9ccfcf",
-    borderTopLeftRadius: 4,
-    borderTopRightRadius: 4,
-  },
-  barToday: {
-    backgroundColor: COLORS.primary,
-  },
-  dayLabel: {
-    fontSize: 10,
-    color: COLORS.label,
-    marginTop: 4,
-  },
-  today: {
-    color: COLORS.primary,
-    fontWeight: "700",
-  },
-  startArea: {
-    alignItems: "center",
-    marginTop: 28,
-  },
-  ringOuter: {
-    padding: 12,
-    borderRadius: 999,
-    backgroundColor: "#F0F8F8",
-  },
-  ringInner: {
-    padding: 12,
-    borderRadius: 999,
-    backgroundColor: "#DCEFEF",
-  },
-  startButton: {
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 2,
-  },
-  startButtonPressed: {
-    opacity: 0.85,
-  },
-  startText: {
-    fontSize: 17,
-    fontWeight: "700",
-    color: COLORS.white,
-    marginTop: 4,
-  },
-  startSub: {
-    fontSize: 11,
-    color: COLORS.white,
-    opacity: 0.85,
-  },
-});
+const makeStyles = (colors: AppTheme["colors"]) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.canvas,
+    },
+    content: {
+      width: "100%",
+      maxWidth: 600,
+      alignSelf: "center",
+      padding: 16,
+      paddingBottom: 32,
+    },
+    titleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    monthLabel: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: colors.textMuted,
+    },
+    offlineBadge: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+    },
+    offlineText: {
+      fontSize: 12,
+      color: colors.error,
+    },
+    loading: {
+      height: 260,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    headlineRow: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      gap: 6,
+      marginTop: 2,
+      marginBottom: 16,
+    },
+    headlineValue: {
+      fontSize: 40,
+      fontWeight: "800",
+      color: colors.onSurface,
+      letterSpacing: -0.5,
+    },
+    headlineUnit: {
+      fontSize: 16,
+      fontWeight: "700",
+      color: colors.onSurface,
+    },
+    headlineEmpty: {
+      fontSize: 22,
+      fontWeight: "700",
+      color: colors.onSurface,
+      marginTop: 4,
+      marginBottom: 16,
+    },
+    tiles: {
+      flexDirection: "row",
+      gap: 10,
+      marginBottom: 10,
+    },
+    tile: {
+      flex: 1,
+      backgroundColor: colors.card,
+      borderRadius: 16,
+      paddingVertical: 12,
+      paddingHorizontal: 12,
+      gap: 2,
+    },
+    tileValue: {
+      fontSize: 22,
+      fontWeight: "700",
+      color: colors.onSurface,
+      marginTop: 4,
+    },
+    tileLabel: {
+      fontSize: 11,
+      color: colors.textMuted,
+    },
+    chart: {
+      backgroundColor: colors.card,
+      borderRadius: 16,
+      padding: 14,
+    },
+    chartHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "baseline",
+    },
+    chartTitle: {
+      fontSize: 13,
+      fontWeight: "700",
+      color: colors.onSurface,
+    },
+    chartTotal: {
+      fontSize: 12,
+      color: colors.textMuted,
+    },
+    bars: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: 10,
+      marginTop: 10,
+    },
+    barColumn: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "flex-end",
+    },
+    barValue: {
+      fontSize: 9,
+      color: colors.textMuted,
+      marginBottom: 2,
+      height: 12,
+    },
+    bar: {
+      width: "100%",
+      maxWidth: 28,
+      backgroundColor: colors.primaryContainer,
+      borderRadius: 6,
+    },
+    barToday: {
+      backgroundColor: colors.primary,
+    },
+    dayLabel: {
+      fontSize: 11,
+      color: colors.textMuted,
+      marginTop: 6,
+    },
+    today: {
+      color: colors.primary,
+      fontWeight: "700",
+    },
+    startArea: {
+      alignItems: "center",
+      marginTop: 28,
+    },
+    ringOuter: {
+      padding: 12,
+      borderRadius: 999,
+      backgroundColor: colors.tint,
+    },
+    ringInner: {
+      padding: 12,
+      borderRadius: 999,
+      backgroundColor: colors.primaryContainer,
+    },
+    startButton: {
+      width: 150,
+      height: 150,
+      borderRadius: 75,
+      backgroundColor: colors.primary,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 2,
+    },
+    startButtonPressed: {
+      opacity: 0.85,
+    },
+    startText: {
+      fontSize: 17,
+      fontWeight: "700",
+      color: colors.onPrimary,
+      marginTop: 4,
+    },
+    startSub: {
+      fontSize: 11,
+      color: colors.onPrimary,
+      opacity: 0.85,
+    },
+  });
 
 export default RecordingTabScreen;

@@ -23,7 +23,7 @@ function ProfileMomentCard({ moment, onOpenRecord }: Props) {
     <View
       style={[
         styles.card,
-        { backgroundColor: colors.surface, borderColor: colors.border },
+        { backgroundColor: colors.card, borderColor: colors.surfaceVariant },
       ]}
     >
       <View style={styles.metaRow}>
@@ -74,9 +74,9 @@ const styles = StyleSheet.create({
   card: {
     marginVertical: 4,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     gap: 8,
   },
   metaRow: {
