@@ -1,10 +1,16 @@
-import { useEffect, useState } from "react";
-import { getRecordMoments, momentMediaUrl } from "../../../api/records";
+import { useCallback, useEffect, useState } from "react";
 import {
+  deleteRecordMoment,
+  getRecordMoments,
+  momentMediaUrl,
+} from "../../../api/records";
+import {
+  discardUnsentMoment,
   findUnsentMomentsForRecord,
   isLocalId,
   subscribeGpsLogs,
 } from "../offline/gpsLogStore";
+import { deleteMomentMedia } from "../offline/momentMedia";
 import type { MomentItem } from "../types";
 
 /**
@@ -47,6 +53,9 @@ export function useRecordMoments(recordId: string | undefined) {
           latitude: moment.latitude,
           longitude: moment.longitude,
           pending: false,
+          isMine: moment.isMine === true,
+          serverId: moment.id,
+          clientId: moment.clientId,
         })),
         ...unsent
           .filter((moment) => !sentIds.has(moment.clientId))
@@ -59,6 +68,10 @@ export function useRecordMoments(recordId: string | undefined) {
             latitude: moment.latitude,
             longitude: moment.longitude,
             pending: true,
+            // 端末にある未送信の投稿は自分のもの
+            isMine: true,
+            serverId: null,
+            clientId: moment.clientId,
           })),
       ].sort((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt));
 
@@ -77,5 +90,20 @@ export function useRecordMoments(recordId: string | undefined) {
     };
   }, [recordId]);
 
-  return { moments, loading };
+  /** 自分の投稿を削除する（未送信のものは端末から消すだけ）。失敗したら throw */
+  const removeMoment = useCallback(
+    async (item: MomentItem) => {
+      if (!recordId) return;
+      if (item.serverId) {
+        await deleteRecordMoment(recordId, item.serverId);
+      } else if (item.clientId) {
+        const discarded = await discardUnsentMoment(recordId, item.clientId);
+        deleteMomentMedia(discarded?.mediaUri ?? null);
+      }
+      setMoments((prev) => prev.filter((moment) => moment.key !== item.key));
+    },
+    [recordId],
+  );
+
+  return { moments, loading, removeMoment };
 }

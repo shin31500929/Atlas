@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 import { getErrorMessage } from "../api/client";
+import { deleteRecordMoment } from "../api/records";
 import {
+  deletePost,
   getProfileFeed,
   likePost,
   POSTS_PAGE_SIZE,
@@ -167,6 +169,18 @@ export function useProfileFeed({
     [items, pageSize],
   );
 
+  /** 自分の投稿・記録中の投稿を削除して一覧からも消す（失敗したら throw） */
+  const removeItem = useCallback(async (target: ProfileFeedItem) => {
+    if (target.type === "post") {
+      await deletePost(target.post.id);
+    } else {
+      await deleteRecordMoment(target.moment.recordId, target.moment.id);
+    }
+    const key = profileFeedItemKey(target);
+    setItems((prev) => prev.filter((item) => profileFeedItemKey(item) !== key));
+    offsetRef.current = Math.max(0, offsetRef.current - 1);
+  }, []);
+
   return {
     items,
     loading,
@@ -177,5 +191,6 @@ export function useProfileFeed({
     reload,
     loadMore,
     toggleLike,
+    removeItem,
   };
 }
