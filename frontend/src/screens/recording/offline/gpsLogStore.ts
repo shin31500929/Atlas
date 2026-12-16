@@ -12,6 +12,7 @@ import type { GeoPoint } from "../types";
  * 保存先（AsyncStorage）:
  *   @atlas/gps-logs              … ログの一覧（GpsLog[]、座標は含まない）
  *   @atlas/gps-logs/<id>/points  … まだサーバーに送っていない座標（GeoPoint[]）
+ *   @atlas/gps-logs/<id>/moments … まだサーバーに送っていない記録中の投稿（PendingMoment[]）
  */
 
 export type PendingTripPost = {
@@ -46,6 +47,26 @@ export type GpsLog = {
 
 const INDEX_KEY = "@atlas/gps-logs";
 const pointsKey = (localId: string) => `${INDEX_KEY}/${localId}/points`;
+const momentsKey = (localId: string) => `${INDEX_KEY}/${localId}/moments`;
+
+/**
+ * 記録中の投稿（写真・動画・コメント）で、まだサーバーに送っていないもの。
+ * 写真・動画は端末のアプリ用フォルダにコピーしてある（momentMedia.ts）。
+ */
+export type PendingMoment = {
+  /** 端末で振った ID。サーバーはこれで再送の重複をはじく */
+  clientId: string;
+  comment: string;
+  /** 端末にコピーした写真・動画の URI。コメントだけなら null */
+  mediaUri: string | null;
+  mediaType: "image" | "video" | null;
+  mimeType: string | null;
+  fileName: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  /** 投稿した時刻（ISO 8601） */
+  recordedAt: string;
+};
 
 // AsyncStorage の読み書きが await をまたいで混ざらないよう、1本の列に並べる
 let queue: Promise<unknown> = Promise.resolve();
@@ -112,6 +133,11 @@ async function readIndex(): Promise<GpsLog[]> {
 async function readPoints(localId: string): Promise<GeoPoint[]> {
   const points = await readJson<GeoPoint[]>(pointsKey(localId), []);
   return Array.isArray(points) ? points : [];
+}
+
+async function readMoments(localId: string): Promise<PendingMoment[]> {
+  const moments = await readJson<PendingMoment[]>(momentsKey(localId), []);
+  return Array.isArray(moments) ? moments : [];
 }
 
 async function updateLog(
@@ -311,7 +337,62 @@ export function removeGpsLog(localId: string): Promise<void> {
       JSON.stringify(logs.filter((log) => log.localId !== localId)),
     );
     await AsyncStorage.removeItem(pointsKey(localId));
+    await AsyncStorage.removeItem(momentsKey(localId));
     notify();
+  });
+}
+
+/** 記録中の投稿を端末にためる（ネットが無くても必ず成功する） */
+export function addPendingMoment(
+  localId: string,
+  moment: PendingMoment,
+): Promise<void> {
+  return withLock(async () => {
+    const current = await readMoments(localId);
+    await AsyncStorage.setItem(
+      momentsKey(localId),
+      JSON.stringify([...current, moment]),
+    );
+    notify();
+  });
+}
+
+/** まだサーバーに送っていない記録中の投稿（古い順） */
+export function getUnsentMoments(localId: string): Promise<PendingMoment[]> {
+  return withLock(() => readMoments(localId));
+}
+
+/** サーバーに送れた（またはあきらめた）投稿を端末から消す */
+export function removePendingMoment(
+  localId: string,
+  clientId: string,
+): Promise<void> {
+  return withLock(async () => {
+    const rest = (await readMoments(localId)).filter(
+      (moment) => moment.clientId !== clientId,
+    );
+    if (rest.length > 0) {
+      await AsyncStorage.setItem(momentsKey(localId), JSON.stringify(rest));
+    } else {
+      await AsyncStorage.removeItem(momentsKey(localId));
+    }
+    notify();
+  });
+}
+
+/**
+ * 記録 ID（端末の ID でもサーバーの ID でもよい）から、まだ送っていない投稿を探す。
+ * 記録の詳細画面で、サーバーの分と合わせて表示するのに使う。
+ */
+export function findUnsentMomentsForRecord(
+  recordId: string,
+): Promise<PendingMoment[]> {
+  return withLock(async () => {
+    const logs = await readIndex();
+    const log = logs.find(
+      (item) => item.localId === recordId || item.serverId === recordId,
+    );
+    return log ? readMoments(log.localId) : [];
   });
 }
 

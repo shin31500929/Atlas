@@ -1,4 +1,5 @@
-import { apiClient } from './client';
+import { Platform } from 'react-native';
+import { API_URL, apiClient } from './client';
 
 export const getRecords = async () => {
   const response = await apiClient.get('/records');
@@ -128,3 +129,95 @@ export const getRecordLocations = async (
 
   return response.data;
 };
+
+// 記録中の投稿（写真・動画・コメント）用 ↓
+
+/** GET /records/:id/moments が返す1件（backend/src/records/moments.service.ts と対応） */
+export type RecordMoment = {
+  id: string;
+  recordId: string;
+  clientId: string | null;
+  comment: string;
+  /** /moments/<ファイル名>。コメントだけなら null */
+  mediaPath: string | null;
+  mediaType: "image" | "video" | null;
+  latitude: number | null;
+  longitude: number | null;
+  /** ISO 8601 */
+  recordedAt: string;
+};
+
+export type RecordMomentInput = {
+  clientId: string;
+  comment: string;
+  mediaUri: string | null;
+  mediaType: "image" | "video" | null;
+  mimeType: string | null;
+  fileName: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  recordedAt: string;
+};
+
+/** 動画は大きいので、ふだんのタイムアウト（10秒）より長く待つ */
+const MOMENT_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * 記録中の投稿を1件送る（POST /records/:id/moments, multipart）。
+ * 同じ clientId を再送してもサーバー側で二重には入らない。
+ */
+export const addRecordMoment = async (
+  recordId: string,
+  moment: RecordMomentInput,
+): Promise<RecordMoment> => {
+  const formData = new FormData();
+  formData.append("clientId", moment.clientId);
+  formData.append("comment", moment.comment);
+  formData.append("recordedAt", moment.recordedAt);
+  if (moment.latitude != null && moment.longitude != null) {
+    formData.append("latitude", String(moment.latitude));
+    formData.append("longitude", String(moment.longitude));
+  }
+
+  if (moment.mediaUri && moment.mediaType) {
+    const type =
+      moment.mimeType ??
+      (moment.mediaType === "video" ? "video/quicktime" : "image/jpeg");
+    const name =
+      moment.fileName ??
+      moment.mediaUri.split("/").pop() ??
+      (moment.mediaType === "video" ? "video.mov" : "image.jpg");
+
+    if (Platform.OS === "web") {
+      const blob = await (await fetch(moment.mediaUri)).blob();
+      formData.append("media", blob, name);
+    } else {
+      // React Native の FormData はファイルを { uri, name, type } で受け取る
+      formData.append("media", {
+        uri: moment.mediaUri,
+        name,
+        type,
+      } as unknown as Blob);
+    }
+  }
+
+  const response = await apiClient.post<RecordMoment>(
+    `/records/${encodeURIComponent(recordId)}/moments`,
+    formData,
+    { timeout: MOMENT_UPLOAD_TIMEOUT_MS },
+  );
+  return response.data;
+};
+
+/** 記録中の投稿を古い順に取る */
+export const getRecordMoments = async (
+  recordId: string,
+): Promise<RecordMoment[]> => {
+  const response = await apiClient.get<RecordMoment[]>(
+    `/records/${encodeURIComponent(recordId)}/moments`,
+  );
+  return response.data;
+};
+
+/** サーバーに置いた写真・動画の URL */
+export const momentMediaUrl = (mediaPath: string) => `${API_URL}${mediaPath}`;

@@ -10,7 +10,6 @@ type RootStackParamList = {
   Login: undefined;
   Signup: undefined;
   MainTabs: NavigatorScreenParams<TabParamList> | undefined;
-  Post: undefined;
   DestinationSetup: undefined;
   Recording:
     | {

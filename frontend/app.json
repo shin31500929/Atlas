@@ -58,7 +58,16 @@
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
         }
-      ]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "記録中の投稿に写真・動画を付けるために、写真ライブラリを使います。",
+          "cameraPermission": "記録中の投稿に付ける写真・動画を撮るために、カメラを使います。",
+          "microphonePermission": "記録中の投稿に付ける動画の音声を録るために、マイクを使います。"
+        }
+      ],
+      "expo-video"
     ],
     "experiments": {
       "reactCompiler": true

@@ -19,7 +19,8 @@ BEGIN
       ('records',          ARRAY['id', 'title', 'started_at', 'ended_at', 'created_at', 'story', 'tags']),
       ('record_locations', ARRAY['id', 'record_id', 'latitude', 'longitude', 'recorded_at']),
       ('posts',            ARRAY['id', 'content', 'image_path', 'like_count', 'liked', 'created_at', 'trip']),
-      ('favorites',        ARRAY['id', 'user_id', 'post_id', 'created_at'])
+      ('favorites',        ARRAY['id', 'user_id', 'post_id', 'created_at']),
+      ('record_moments',   ARRAY['id', 'record_id', 'client_id', 'comment', 'media_path', 'media_type', 'recorded_at'])
     ) AS v(name, required_columns)
   LOOP
     CONTINUE WHEN to_regclass('public.' || t.name) IS NULL;
@@ -102,6 +103,27 @@ CREATE INDEX IF NOT EXISTS posts_created_at_idx ON posts (created_at DESC);
 -- （記録は誰の一覧にも出ない。投稿はタイムラインに作者なしで出る）。
 ALTER TABLE records ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users (id) ON DELETE CASCADE;
 ALTER TABLE posts   ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users (id) ON DELETE CASCADE;
+
+-- 記録中の投稿（写真・動画・コメント）。移動ログと一緒に見られる。
+-- client_id は端末で振った ID。オフラインでためた投稿を再送しても二重に入らないようにする。
+CREATE TABLE IF NOT EXISTS record_moments (
+  id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  record_id   BIGINT           NOT NULL REFERENCES records (id) ON DELETE CASCADE,
+  user_id     BIGINT           REFERENCES users (id) ON DELETE CASCADE,
+  client_id   TEXT,
+  comment     TEXT             NOT NULL DEFAULT '',
+  media_path  TEXT,
+  media_type  TEXT             CHECK (media_type IN ('image', 'video')),
+  latitude    DOUBLE PRECISION,
+  longitude   DOUBLE PRECISION,
+  recorded_at TIMESTAMPTZ      NOT NULL,
+  created_at  TIMESTAMPTZ      NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS record_moments_record_id_client_id_idx
+  ON record_moments (record_id, client_id);
+CREATE INDEX IF NOT EXISTS record_moments_record_id_recorded_at_idx
+  ON record_moments (record_id, recorded_at);
 
 CREATE INDEX IF NOT EXISTS records_user_id_started_at_idx ON records (user_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS posts_user_id_created_at_idx ON posts (user_id, created_at DESC);
