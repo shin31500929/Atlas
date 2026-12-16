@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useAppTheme } from "../theme/ThemeContext";
+import DeleteButton from "./DeleteButton";
 import { API_URL } from "../api/client";
 import type { PostTrip } from "../api/posts";
 import {
@@ -70,6 +71,8 @@ type Props = {
   /** お気に入り（🔖 保存済み）か。onFavorite を渡したときだけ🔖ボタンを出す */
   favorited?: boolean;
   onFavorite?: () => void;
+  /** 自分の投稿だけ渡す。渡すと🗑ボタンを出し、確認のあと呼ぶ（失敗したら throw） */
+  onDelete?: () => Promise<void>;
 };
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
@@ -272,6 +275,11 @@ const PostCard = (props: Props) => {
             />
           </Pressable>
         ) : null}
+        {props.onDelete ? (
+          <View style={styles.deleteSlot}>
+            <DeleteButton onConfirm={props.onDelete} />
+          </View>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -387,6 +395,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     minHeight: 36,
+  },
+  deleteSlot: {
+    paddingHorizontal: 6,
   },
   actionPressed: {
     opacity: 0.6,

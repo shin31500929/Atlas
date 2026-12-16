@@ -4,18 +4,21 @@ import type { ProfileMoment } from "../api/posts";
 import { useAppTheme } from "../theme/ThemeContext";
 import MomentMediaView from "../screens/recording/components/MomentMediaView";
 import { CalcDiffTime } from "./PostCard";
+import DeleteButton from "./DeleteButton";
 
 type Props = {
   moment: ProfileMoment;
   /** 元の移動記録（地図つき）を開く */
   onOpenRecord?: () => void;
+  /** 渡すと🗑ボタンを出し、確認のあと呼ぶ（失敗したら throw） */
+  onDelete?: () => Promise<void>;
 };
 
 /**
  * プロフィールに出す、記録中の投稿（写真・動画・コメント）。
  * タイムラインには出さないので、自分のプロフィールでだけ見られる。
  */
-function ProfileMomentCard({ moment, onOpenRecord }: Props) {
+function ProfileMomentCard({ moment, onOpenRecord, onDelete }: Props) {
   const { colors } = useAppTheme();
   const title = moment.recordTitle.trim() || "移動記録";
 
@@ -35,9 +38,18 @@ function ProfileMomentCard({ moment, onOpenRecord }: Props) {
         >
           📍 記録中の投稿
         </Text>
-        <Text style={[styles.time, { color: colors.textMuted }]}>
-          {CalcDiffTime(new Date(moment.recordedAt))}
-        </Text>
+        <View style={styles.metaRight}>
+          <Text style={[styles.time, { color: colors.textMuted }]}>
+            {CalcDiffTime(new Date(moment.recordedAt))}
+          </Text>
+          {onDelete ? (
+            <DeleteButton
+              onConfirm={onDelete}
+              size={18}
+              message="記録の地図からも消えます。削除すると元に戻せません。"
+            />
+          ) : null}
+        </View>
       </View>
 
       {moment.mediaPath && moment.mediaType ? (
@@ -92,6 +104,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     overflow: "hidden",
+  },
+  metaRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   time: {
     fontSize: 11,

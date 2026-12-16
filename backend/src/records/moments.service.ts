@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { unlink } from 'fs/promises';
+import { basename, join } from 'path';
 import { DatabaseService } from '../database/database.service';
 
 /**
@@ -169,14 +170,21 @@ export class MomentsService {
     }
   }
 
-  /** 記録の投稿を古い順に返す。記録を見られる人（自分・投稿された記録）だけ */
-  async findAll(userId: string, recordId: string): Promise<MomentData[]> {
+  /**
+   * 記録の投稿を古い順に返す。記録を見られる人（自分・投稿された記録）だけ。
+   * isMine は自分の記録の投稿か（削除ボタンを出すかどうかに使う）
+   */
+  async findAll(
+    userId: string,
+    recordId: string,
+  ): Promise<(MomentData & { isMine: boolean })[]> {
     if (!isValidId(recordId)) {
       return [];
     }
-    const rows = await this.db.query<MomentRow>(
+    const rows = await this.db.query<MomentRow & { is_mine: boolean }>(
       `SELECT m.id, m.record_id, m.client_id, m.comment, m.media_path, m.media_type,
-              m.latitude, m.longitude, m.recorded_at
+              m.latitude, m.longitude, m.recorded_at,
+              (r.user_id IS NOT NULL AND r.user_id = $2) AS is_mine
        FROM record_moments m
        JOIN records r ON r.id = m.record_id
        WHERE m.record_id = $1
@@ -185,7 +193,36 @@ export class MomentsService {
        ORDER BY m.recorded_at, m.id`,
       [recordId, userId],
     );
-    return rows.map(toMoment);
+    return rows.map((row) => ({ ...toMoment(row), isMine: !!row.is_mine }));
+  }
+
+  /**
+   * 自分の記録の投稿を1件削除する。他人の記録・無い投稿は 404。
+   * 写真・動画のファイルも消す。
+   */
+  async remove(userId: string, recordId: string, momentId: string) {
+    const [row] =
+      isValidId(recordId) && isValidId(momentId)
+        ? await this.db.query<{ media_path: string | null }>(
+            `DELETE FROM record_moments m
+             USING records r
+             WHERE m.id = $1 AND m.record_id = $2
+               AND r.id = m.record_id AND r.user_id = $3
+             RETURNING m.media_path`,
+            [momentId, recordId, userId],
+          )
+        : [];
+
+    if (!row) {
+      throw new NotFoundException('Moment not found');
+    }
+
+    if (row.media_path) {
+      // multer の保存先（./uploads/moments）と同じ場所。ファイル名以外は使わない
+      await unlink(join('uploads', 'moments', basename(row.media_path))).catch(
+        () => undefined,
+      );
+    }
   }
 
   private async removeFile(media?: UploadedMedia) {

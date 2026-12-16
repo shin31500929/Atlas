@@ -93,6 +93,10 @@ function ProfileScreen({ navigation }: Props) {
     ? feed.items
     : postList.posts.map((post) => ({ type: "post" as const, post }));
   const toggleLike = isPostTab ? feed.toggleLike : postList.toggleLike;
+  const removeItem = (entry: ProfileFeedItem) =>
+    isPostTab || entry.type !== "post"
+      ? feed.removeItem(entry)
+      : postList.removePost(entry.post.id);
   const favoriteIds = useFavoriteIds();
 
   const confirmLogout = () => {
@@ -261,6 +265,7 @@ function ProfileScreen({ navigation }: Props) {
                       recordId: moment.recordId,
                     })
                   }
+                  onDelete={() => removeItem(entry)}
                 />
               </View>
             );
@@ -292,6 +297,7 @@ function ProfileScreen({ navigation }: Props) {
                 onLike={() => void toggleLike(item.id)}
                 favorited={favoriteIds.has(item.id)}
                 onFavorite={() => void toggleFavorite(item.id)}
+                onDelete={item.isMine ? () => removeItem(entry) : undefined}
               />
             </View>
           );

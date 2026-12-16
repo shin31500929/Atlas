@@ -1,4 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { unlink } from 'fs/promises';
+import { basename, join } from 'path';
 import { DatabaseService } from '../database/database.service';
 import type { PublicUser } from '../users/users.service';
 import {
@@ -330,6 +332,31 @@ export class PostsService {
       ],
     );
     return toPost(row, userId);
+  }
+
+  /**
+   * 自分の投稿を削除する。他人の投稿・無い投稿は 404（他人の投稿があるかどうかも見せない）。
+   * いいね・お気に入りは ON DELETE CASCADE で一緒に消える。画像ファイルも消す。
+   */
+  async remove(userId: string, id: string): Promise<void> {
+    const [row] = isValidId(id)
+      ? await this.db.query<{ image_path: string | null }>(
+          `DELETE FROM posts WHERE id = $1 AND user_id = $2
+           RETURNING image_path`,
+          [id, userId],
+        )
+      : [];
+
+    if (!row) {
+      throw new NotFoundException('Post not found');
+    }
+
+    if (row.image_path) {
+      // multer の保存先（./uploads/posts）と同じ場所。ファイル名以外は使わない
+      await unlink(join('uploads', 'posts', basename(row.image_path))).catch(
+        () => undefined,
+      );
+    }
   }
 
   async like(viewerId: string, id: string) {

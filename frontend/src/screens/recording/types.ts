@@ -61,6 +61,12 @@ export type MomentItem = {
   longitude: number | null;
   /** まだ端末にあってサーバーに送っていない */
   pending: boolean;
+  /** 自分の記録の投稿か（削除ボタンを出す） */
+  isMine: boolean;
+  /** サーバーにある投稿の ID（未送信なら null） */
+  serverId: string | null;
+  /** 端末で振った ID（未送信の投稿を消すのに使う） */
+  clientId: string | null;
 };
 
 /** 地図に立てる投稿のピン */

@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   Patch,
@@ -160,5 +162,16 @@ export class RecordsController {
   @Get(':id/moments')
   findMoments(@CurrentUser() user: User, @Param('id') id: string) {
     return this.momentsService.findAll(user.id, id);
+  }
+
+  /** 自分の記録の投稿を1件削除する（他人の記録は 404） */
+  @Delete(':id/moments/:momentId')
+  @HttpCode(204)
+  removeMoment(
+    @CurrentUser() user: User,
+    @Param('id') id: string,
+    @Param('momentId') momentId: string,
+  ) {
+    return this.momentsService.remove(user.id, id, momentId);
   }
 }

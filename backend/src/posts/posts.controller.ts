@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -85,6 +86,13 @@ export class PostsController {
     @UploadedFile() image?: Express.Multer.File,
   ) {
     return this.postsService.create(user.id, body, image);
+  }
+
+  /** DELETE /posts/:id 自分の投稿を削除する（他人の投稿は 404） */
+  @Delete(':id')
+  @HttpCode(204)
+  remove(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.postsService.remove(user.id, id);
   }
 
   @Post(':id/likes')

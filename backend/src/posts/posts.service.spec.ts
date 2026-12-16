@@ -7,11 +7,19 @@ jest.mock('../database/database.service', () => ({
   DatabaseService: class DatabaseService {},
 }));
 
+const unlinkMock = jest
+  .fn<Promise<void>, unknown[]>()
+  .mockResolvedValue(undefined);
+jest.mock('fs/promises', () => ({
+  unlink: (...args: unknown[]) => unlinkMock(...args),
+}));
+
 describe('PostsService', () => {
   let service: PostsService;
   let query: jest.Mock;
 
   beforeEach(async () => {
+    unlinkMock.mockClear();
     query = jest.fn().mockResolvedValue([]);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -275,6 +283,30 @@ describe('PostsService', () => {
       const [sql] = query.mock.calls[0] as [string];
       expect(sql).toContain('LEFT JOIN records r');
       expect(sql).toContain('LEFT JOIN users u');
+    });
+  });
+
+  describe('remove', () => {
+    it('自分の投稿だけを消し、画像ファイルも消す', async () => {
+      query.mockResolvedValueOnce([{ image_path: '/posts/123.jpg' }]);
+
+      await service.remove('3', '7');
+
+      const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('DELETE FROM posts WHERE id = $1 AND user_id = $2');
+      expect(params).toEqual(['7', '3']);
+      expect(unlinkMock).toHaveBeenCalledWith(
+        expect.stringMatching(/uploads[\\/]posts[\\/]123\.jpg$/),
+      );
+    });
+
+    it('他人の投稿・無い投稿・不正な id は 404', async () => {
+      await expect(service.remove('3', '7')).rejects.toThrow('Post not found');
+      await expect(service.remove('3', 'abc')).rejects.toThrow(
+        'Post not found',
+      );
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(unlinkMock).not.toHaveBeenCalled();
     });
   });
 });

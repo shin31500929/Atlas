@@ -136,6 +136,7 @@ function SearchScreen({ navigation, route }: Props) {
     searchNow,
     loadMore,
     toggleLike,
+    removePost,
   } = useSearchPosts(postsQuery, match, scope);
   const userSearch = useSearchUsers(query, match, searchingUsers);
 
@@ -445,6 +446,7 @@ function SearchScreen({ navigation, route }: Props) {
             onLike={() => void toggleLike(item.id)}
             favorited={favoriteIds.has(item.id)}
             onFavorite={() => void toggleFavorite(item.id)}
+            onDelete={item.isMine ? () => removePost(item.id) : undefined}
           />
         </View>
       )}
