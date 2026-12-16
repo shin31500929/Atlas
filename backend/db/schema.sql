@@ -2,24 +2,49 @@
 -- サーバー起動時に DatabaseService が自動で実行する（何度実行しても安全）。
 -- Supabase の SQL Editor に貼り付けて手動で実行してもよい。
 
--- Atlas より前から同じ DB に users という別のテーブルがあると、
--- 下の CREATE TABLE IF NOT EXISTS が飛ばされて起動に失敗する（column "email" does not exist）。
--- Atlas の users には必ず password_hash 列があるので、それが無い users は別物とみなし、
--- 中身を残したまま users_legacy に名前を変えてから Atlas の users を作る。
+-- Atlas より前から同じ DB に同じ名前の別のテーブル（users / records / posts など）があると、
+-- 下の CREATE TABLE IF NOT EXISTS が飛ばされて起動に失敗する（column "email" does not exist など）。
+-- Atlas のテーブルが必ず持つ列が揃っていない（id が bigint でない場合も含む）テーブルは別物とみなし、
+-- 中身を残したまま <名前>_legacy に名前を変えてから Atlas のテーブルを作る。
+-- そのテーブルのインデックスも名前がぶつからないよう legacy_ を頭に付ける。
 DO $$
+DECLARE
+  t RECORD;
+  idx RECORD;
+  legacy TEXT;
 BEGIN
-  IF to_regclass('public.users') IS NOT NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'password_hash'
-    )
-  THEN
-    IF to_regclass('public.users_legacy') IS NOT NULL THEN
-      RAISE EXCEPTION 'users テーブルが Atlas のものではありません。users_legacy も既にあるため自動で退避できません。Supabase で中身を確認してください';
+  FOR t IN
+    SELECT * FROM (VALUES
+      ('users',            ARRAY['id', 'email', 'username', 'name', 'password_hash', 'created_at']),
+      ('records',          ARRAY['id', 'title', 'started_at', 'ended_at', 'created_at', 'story', 'tags']),
+      ('record_locations', ARRAY['id', 'record_id', 'latitude', 'longitude', 'recorded_at']),
+      ('posts',            ARRAY['id', 'content', 'image_path', 'like_count', 'liked', 'created_at', 'trip']),
+      ('favorites',        ARRAY['id', 'user_id', 'post_id', 'created_at'])
+    ) AS v(name, required_columns)
+  LOOP
+    CONTINUE WHEN to_regclass('public.' || t.name) IS NULL;
+    CONTINUE WHEN
+      (SELECT count(*) FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = t.name
+          AND column_name = ANY (t.required_columns)) = cardinality(t.required_columns)
+      AND EXISTS (SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = t.name
+          AND column_name = 'id' AND data_type = 'bigint');
+
+    legacy := t.name || '_legacy';
+    IF to_regclass('public.' || legacy) IS NOT NULL THEN
+      RAISE EXCEPTION '% テーブルが Atlas のものではありません。% も既にあるため自動で退避できません。Supabase で中身を確認してください', t.name, legacy;
     END IF;
-    ALTER TABLE public.users RENAME TO users_legacy;
-    RAISE NOTICE '既存の users テーブルを users_legacy に名前を変えました';
-  END IF;
+
+    FOR idx IN
+      SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE i.indrelid = ('public.' || t.name)::regclass
+    LOOP
+      EXECUTE format('ALTER INDEX public.%I RENAME TO %I', idx.relname, left('legacy_' || idx.relname, 63));
+    END LOOP;
+    EXECUTE format('ALTER TABLE public.%I RENAME TO %I', t.name, legacy);
+    RAISE NOTICE '既存の % テーブルを % に名前を変えました', t.name, legacy;
+  END LOOP;
 END $$;
 
 -- ログインするユーザー（issue #25 / #31）。
@@ -100,7 +125,8 @@ CREATE INDEX IF NOT EXISTS favorites_user_id_created_at_idx
 DO $$
 BEGIN
   IF to_regclass('users') IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'favorites_user_id_fkey'
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'favorites_user_id_fkey' AND conrelid = 'favorites'::regclass
   ) THEN
     DELETE FROM favorites f
       WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = f.user_id);
