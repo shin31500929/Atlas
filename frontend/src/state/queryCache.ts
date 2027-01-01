@@ -122,6 +122,9 @@ export const cacheKeys = {
   /** 投稿一覧の先頭ページ（絞り込み条件ごと） */
   postsFirstPage: (params: { liked?: boolean; mine?: boolean; limit: number }) =>
     `posts:first:liked=${params.liked ?? "all"}:mine=${params.mine ? 1 : 0}:limit=${params.limit}`,
+  /** プロフィールの「投稿」タブ（自分の投稿＋記録中の投稿）の先頭ページ */
+  profileFeed: "profileFeed:",
+  profileFeedFirstPage: (limit: number) => `profileFeed:first:limit=${limit}`,
   /** お気に入り（全部） */
   favorites: "favorites:",
   favoritesFirstPage: (limit: number) => `favorites:first:limit=${limit}`,

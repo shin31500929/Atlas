@@ -13,9 +13,11 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { Avatar } from "react-native-paper";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import Button from "../../components/Button";
+import DeleteButton from "../../components/DeleteButton";
 import { CalcDiffTime } from "../../components/PostCard";
 import { API_URL, ApiError, getErrorMessage } from "../../api/client";
 import {
+  deletePost,
   getPost,
   likePost,
   unlikePost,
@@ -120,6 +122,17 @@ function PostDetailScreen({ route, navigation }: Props) {
       setPost((current) => (current ? { ...current, ...saved } : current));
     } catch {
       setPost(before);
+    }
+  };
+
+  /** 自分の投稿を消して前の画面に戻る（失敗したら確認画面にエラーを出す） */
+  const removePost = async () => {
+    if (!post) return;
+    await deletePost(post.id);
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    } else {
+      navigation.navigate("MainTabs", { screen: "Home" });
     }
   };
 
@@ -249,6 +262,13 @@ function PostDetailScreen({ route, navigation }: Props) {
             color={COLORS.text}
           />
         </Pressable>
+        {post.isMine ? (
+          <DeleteButton
+            onConfirm={removePost}
+            size={23}
+            color={COLORS.text}
+          />
+        ) : null}
       </View>
 
       <Text style={styles.likes}>いいね！{post.likeCount}件</Text>

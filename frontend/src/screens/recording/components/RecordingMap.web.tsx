@@ -1,13 +1,14 @@
 import { View, Text, StyleSheet } from "react-native";
-import type { GeoPoint, LatLng } from "../types";
+import type { GeoPoint, LatLng, MomentPin } from "../types";
 import { COLORS } from "../constants";
 
 type RecordingMapProps = {
   route: GeoPoint[];
   goalLocation?: LatLng;
+  moments?: MomentPin[];
 };
 
-function RecordingMap({ route, goalLocation }: RecordingMapProps) {
+function RecordingMap({ route, goalLocation, moments }: RecordingMapProps) {
   if (route.length === 0 && !goalLocation) {
     return <View style={[styles.container, styles.placeholder]} />;
   }
@@ -23,6 +24,9 @@ function RecordingMap({ route, goalLocation }: RecordingMapProps) {
           目的地: {goalLocation.latitude.toFixed(4)},{" "}
           {goalLocation.longitude.toFixed(4)}
         </Text>
+      ) : null}
+      {moments && moments.length > 0 ? (
+        <Text style={styles.detail}>投稿した場所: {moments.length} か所</Text>
       ) : null}
       <Text style={styles.hint}>iOS / Android でルートを確認してください</Text>
     </View>

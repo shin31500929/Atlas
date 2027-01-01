@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { View, StyleSheet } from "react-native";
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from "react-native-maps";
-import type { GeoPoint, LatLng } from "../types";
+import type { GeoPoint, LatLng, MomentPin } from "../types";
 import { COLORS, DEFAULT_TOKYO } from "../constants";
 import OfflineTileLayer, { OfflineTileAttribution } from "./OfflineTileLayer";
 
@@ -11,6 +11,8 @@ type LiveRecordingMapProps = {
   goalLocation?: LatLng;
   /** オフラインなら端末に保存しておいた地図を重ねて表示する */
   offline: boolean;
+  /** 記録中に投稿した場所 */
+  moments?: MomentPin[];
 };
 
 function isValidCoord(p: LatLng | undefined): p is LatLng {
@@ -32,6 +34,7 @@ function LiveRecordingMap({
   startLocation,
   goalLocation,
   offline,
+  moments,
 }: LiveRecordingMapProps) {
   const mapRef = useRef<MapView>(null);
 
@@ -84,6 +87,17 @@ function LiveRecordingMap({
         {isValidCoord(goalLocation) ? (
           <Marker coordinate={goalLocation} pinColor="red" title="目的地" />
         ) : null}
+        {moments?.map((moment, index) =>
+          isValidCoord(moment) ? (
+            <Marker
+              key={moment.key}
+              coordinate={{ latitude: moment.latitude, longitude: moment.longitude }}
+              pinColor={COLORS.primary}
+              title={moment.label ?? `投稿 ${index + 1}`}
+              description={moment.comment || undefined}
+            />
+          ) : null,
+        )}
       </MapView>
       <OfflineTileAttribution visible={offline} />
     </View>

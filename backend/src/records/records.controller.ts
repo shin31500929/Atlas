@@ -1,19 +1,37 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   Patch,
   Post,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { extname } from 'path';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { User } from '../users/users.service';
+import {
+  MomentsService,
+  mediaTypeOf,
+  type CreateMomentInput,
+} from './moments.service';
 import { RecordsService } from './records.service';
+
+/** 記録中の投稿で受け付けるファイルの上限（動画があるので大きめ） */
+export const MAX_MOMENT_MEDIA_BYTES = 200 * 1024 * 1024;
 
 @Controller('records')
 export class RecordsController {
-  constructor(private readonly recordsService: RecordsService) {}
+  constructor(
+    private readonly recordsService: RecordsService,
+    private readonly momentsService: MomentsService,
+  ) {}
 
   @Get()
   findAll(@CurrentUser() user: User) {
@@ -104,5 +122,56 @@ export class RecordsController {
   @Get(':id/locations')
   findLocations(@CurrentUser() user: User, @Param('id') id: string) {
     return this.recordsService.findLocations(user.id, id);
+  }
+
+  /**
+   * 記録中の投稿（写真・動画・コメント）を足す。multipart で送る。
+   * media: 画像か動画のファイル（無くてもよい）
+   * comment / clientId / latitude / longitude / recordedAt: テキスト
+   */
+  @Post(':id/moments')
+  @UseInterceptors(
+    FileInterceptor('media', {
+      storage: diskStorage({
+        destination: './uploads/moments',
+        filename: (_req, file, callback) => {
+          const random = Math.random().toString(36).slice(2, 8);
+          callback(
+            null,
+            `${Date.now()}-${random}${extname(file.originalname).toLowerCase()}`,
+          );
+        },
+      }),
+      limits: { fileSize: MAX_MOMENT_MEDIA_BYTES },
+      // 画像・動画以外は保存しない
+      fileFilter: (_req, file, callback) => {
+        callback(null, mediaTypeOf(file.mimetype) !== null);
+      },
+    }),
+  )
+  addMoment(
+    @CurrentUser() user: User,
+    @Param('id') id: string,
+    @Body() body: CreateMomentInput,
+    @UploadedFile() media?: Express.Multer.File,
+  ) {
+    return this.momentsService.create(user.id, id, body ?? {}, media);
+  }
+
+  /** 記録中の投稿を古い順に返す（記録を見られる人だけ） */
+  @Get(':id/moments')
+  findMoments(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.momentsService.findAll(user.id, id);
+  }
+
+  /** 自分の記録の投稿を1件削除する（他人の記録は 404） */
+  @Delete(':id/moments/:momentId')
+  @HttpCode(204)
+  removeMoment(
+    @CurrentUser() user: User,
+    @Param('id') id: string,
+    @Param('momentId') momentId: string,
+  ) {
+    return this.momentsService.remove(user.id, id, momentId);
   }
 }

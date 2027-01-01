@@ -10,6 +10,8 @@ type DestinationSetupMapProps = {
   onSelectDestination: (coord: LatLng) => void;
   /** false のときは端末GPSの青ドットを隠し、緑ピンで現在地を示す */
   showDeviceUserLocation?: boolean;
+  /** 検索や「前回の目的地」で選んだ場所。変わったら地図をそこへ動かす */
+  focusTarget?: LatLng | null;
 };
 
 const DEFAULT_REGION = {
@@ -24,6 +26,7 @@ function DestinationSetupMap({
   destination,
   onSelectDestination,
   showDeviceUserLocation = true,
+  focusTarget,
 }: DestinationSetupMapProps) {
   const mapRef = useRef<MapView>(null);
   const hasCenteredRef = useRef(false);
@@ -53,6 +56,21 @@ function DestinationSetupMap({
       500,
     );
   }, [currentLocation]);
+
+  useEffect(() => {
+    if (!focusTarget) {
+      return;
+    }
+    mapRef.current?.animateToRegion(
+      {
+        latitude: focusTarget.latitude,
+        longitude: focusTarget.longitude,
+        latitudeDelta: 0.04,
+        longitudeDelta: 0.04,
+      },
+      500,
+    );
+  }, [focusTarget]);
 
   const initialRegion =
     currentLocation &&

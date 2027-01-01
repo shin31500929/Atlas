@@ -4,7 +4,6 @@ import { View } from "react-native";
 import Loading from "../components/Loading";
 import LoginScreen from "../screens/auth/LoginScreen";
 import SignupScreen from "../screens/auth/SignupScreen";
-import PostScreen from "../screens/post/PostScreen";
 import PostDetailScreen from "../screens/detail/PostDetailScreen";
 import ConfirmScreen from "../screens/recording/ConfirmScreen";
 import DestinationSetupScreen from "../screens/recording/DestinationSetupScreen";
@@ -43,11 +42,6 @@ function RootNavigator() {
         name="MainTabs"
         component={MainTabNavigator}
         options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="Post"
-        component={PostScreen}
-        options={{ title: "投稿" }}
       />
       <Stack.Screen
         name="DestinationSetup"

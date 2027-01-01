@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -13,7 +13,9 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import Header from "../../components/Header";
 import type RootStackParamList from "../../navigation/type";
 import GpsStatusBadge from "./components/GpsStatusBadge";
+import Button from "../../components/Button";
 import LiveRecordingMap from "./components/LiveRecordingMap";
+import MomentComposer from "./components/MomentComposer";
 import RecordingControls from "./components/RecordingControls";
 import StatCard from "./components/StatCard";
 import { COLORS } from "./constants";
@@ -21,6 +23,7 @@ import {
   useRecordingSession,
   type OfflineMapStatus,
 } from "./hooks/useRecordingSession";
+import { useMomentPosting } from "./hooks/useMomentPosting";
 import { formatDistance, formatElapsedTime, formatSpeed } from "./utils";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Recording">;
@@ -58,6 +61,7 @@ function GpsRecordingScreen({ navigation, route }: Props) {
     isPaused,
     online,
     recordId,
+    logId,
     unsentCount,
     backgroundEnabled,
     offlineMap,
@@ -67,6 +71,17 @@ function GpsRecordingScreen({ navigation, route }: Props) {
   } = useRecordingSession({ destination, startLocation });
 
   const [finishing, setFinishing] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
+
+  // 投稿の位置は、最後に取れた GPS の点（まだ無ければ出発地）
+  const getCurrentLocation = useCallback(() => {
+    const last = points[points.length - 1];
+    return last
+      ? { latitude: last.latitude, longitude: last.longitude }
+      : startLocation;
+  }, [points, startLocation]);
+
+  const moments = useMomentPosting({ logId, online, getCurrentLocation });
 
   const handleStop = async () => {
     if (finishing) {
@@ -137,7 +152,14 @@ function GpsRecordingScreen({ navigation, route }: Props) {
           startLocation={startLocation}
           goalLocation={destination}
           offline={!online}
+          moments={moments.posted}
         />
+
+        {moments.count > 0 ? (
+          <Text style={styles.momentCount}>
+            この記録に {moments.count} 件投稿しました
+          </Text>
+        ) : null}
 
         <Text style={styles.syncText}>
           {unsentCount > 0
@@ -184,6 +206,18 @@ function GpsRecordingScreen({ navigation, route }: Props) {
       </ScrollView>
 
       <View style={styles.controls}>
+        <View style={styles.postRow}>
+          <Button
+            text="投稿"
+            iconName="camera-plus"
+            onPress={() => setComposerOpen(true)}
+            disabled={!moments.ready || finishing}
+            buttonColor={COLORS.white}
+            textColor={COLORS.primary}
+            borderColor={COLORS.primary}
+            style={styles.postButton}
+          />
+        </View>
         <RecordingControls
           isPaused={isPaused}
           onPause={pause}
@@ -191,6 +225,12 @@ function GpsRecordingScreen({ navigation, route }: Props) {
           onStop={handleStop}
         />
       </View>
+
+      <MomentComposer
+        visible={composerOpen}
+        onClose={() => setComposerOpen(false)}
+        onSubmit={moments.postMoment}
+      />
     </SafeAreaView>
   );
 }
@@ -288,6 +328,18 @@ const styles = StyleSheet.create({
   controls: {
     paddingBottom: 24,
     paddingTop: 8,
+    gap: 12,
+  },
+  postRow: {
+    paddingHorizontal: 20,
+  },
+  postButton: {
+    width: "100%",
+  },
+  momentCount: {
+    fontSize: 12,
+    color: COLORS.primary,
+    textAlign: "center",
   },
 });
 

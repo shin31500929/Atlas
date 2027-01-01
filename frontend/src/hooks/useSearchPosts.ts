@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getErrorMessage } from "../api/client";
-import { likePost, unlikePost, type Post } from "../api/posts";
+import { deletePost, likePost, unlikePost, type Post } from "../api/posts";
 import {
   SEARCH_PAGE_SIZE,
   searchPosts,
@@ -154,6 +154,13 @@ export function useSearchPosts(
     [replacePost, results],
   );
 
+  /** 自分の投稿を削除して結果からも消す（失敗したら throw） */
+  const removePost = useCallback(async (id: string) => {
+    await deletePost(id);
+    setResults((prev) => prev.filter((post) => post.id !== id));
+    offsetRef.current = Math.max(0, offsetRef.current - 1);
+  }, []);
+
   return {
     results,
     loading,
@@ -164,5 +171,6 @@ export function useSearchPosts(
     searchNow,
     loadMore,
     toggleLike,
+    removePost,
   };
 }

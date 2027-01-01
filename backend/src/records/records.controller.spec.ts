@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { RecordsController } from './records.controller';
+import { MomentsService } from './moments.service';
 import { RecordsService } from './records.service';
 
 // @nestjs/config は ESM のみで Jest から読めないので、DB はモックにする
@@ -13,7 +14,10 @@ describe('RecordsController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [RecordsController],
-      providers: [{ provide: RecordsService, useValue: {} }],
+      providers: [
+        { provide: RecordsService, useValue: {} },
+        { provide: MomentsService, useValue: {} },
+      ],
     }).compile();
 
     controller = module.get<RecordsController>(RecordsController);

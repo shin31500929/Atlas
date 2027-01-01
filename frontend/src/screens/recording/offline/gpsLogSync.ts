@@ -4,21 +4,26 @@ import { ApiError } from "../../../api/client";
 import { createTripPost } from "../../../api/posts";
 import {
   addRecordLocations,
+  addRecordMoment,
   createRecord,
   endRecord,
   updateRecordDetails,
 } from "../../../api/records";
 import { replaceTripId } from "../storage/tripStorage";
+import { cacheKeys, invalidateCached } from "../../../state/queryCache";
+import { deleteMomentMedia } from "./momentMedia";
 import {
   finishGpsLog,
   getGpsLog,
   isGpsLogActive,
+  getUnsentMoments,
   getUnsentPoints,
   listGpsLogs,
   markGpsLogDetailsSynced,
   markGpsLogEndSynced,
   markPointsUploaded,
   removeGpsLog,
+  removePendingMoment,
   setGpsLogPendingPost,
   setGpsLogServerId,
   type GpsLog,
@@ -30,6 +35,7 @@ import {
  * 1つのログについて、次の順に「まだ済んでいないところ」から進める:
  *   1. サーバーに記録を作る（オフラインで始めた記録はまだ無い）
  *   2. たまっている座標をまとめて送る
+ *   2b. 記録中の投稿（写真・動画・コメント）を1件ずつ送る
  *   3. 終了時刻を送る
  *   4. ストーリー・タグを送る
  *   5. 予約されていたタイムライン投稿を出す
@@ -108,6 +114,23 @@ async function syncOne(initial: GpsLog): Promise<void> {
       })),
     );
     await markPointsUploaded(log.localId, batch.length);
+  }
+
+  // 2b. 記録中の投稿（写真・動画・コメント）
+  for (const moment of await getUnsentMoments(log.localId)) {
+    try {
+      await addRecordMoment(serverId, moment);
+    } catch (error) {
+      if (isConnectivityError(error)) {
+        throw error;
+      }
+      // 大きすぎる・壊れたファイルなど、何度送っても通らないものはあきらめる
+      console.warn("[gpsLogSync] 投稿を送れませんでした", moment.clientId, error);
+    }
+    await removePendingMoment(log.localId, moment.clientId);
+    deleteMomentMedia(moment.mediaUri);
+    // プロフィールの投稿一覧に出るので、次に開いたとき取り直させる
+    invalidateCached(cacheKeys.profileFeed);
   }
 
   // 送っている間に記録が終わったり、ストーリーが入ったりしているので読み直す
@@ -244,7 +267,8 @@ async function hasPendingWork(): Promise<boolean> {
     }
     if (
       !isGpsLogFullySynced(log) ||
-      (await getUnsentPoints(log.localId)).length > 0
+      (await getUnsentPoints(log.localId)).length > 0 ||
+      (await getUnsentMoments(log.localId)).length > 0
     ) {
       return true;
     }

@@ -1,6 +1,11 @@
 import type { PublicUser } from "./auth";
 import { apiClient } from "./client";
-import { cacheKeys, invalidateCached } from "../state/queryCache";
+import type { RecordMoment } from "./records";
+import {
+  cacheKeys,
+  invalidateCached,
+  updateCached,
+} from "../state/queryCache";
 
 /** GET /posts が返す1件ぶんの形（backend/src/posts/posts.service.ts の Post と対応） */
 export type Post = {
@@ -100,8 +105,24 @@ export const createPost = async (
   const response = await apiClient.post("/posts", formData);
   // 一覧のキャッシュは古くなったので、次に開いたとき取り直させる
   invalidateCached(cacheKeys.posts);
+  invalidateCached(cacheKeys.profileFeed);
 
   return response.data;
+};
+
+/**
+ * 自分の投稿を削除する（DELETE /posts/:id）。他人の投稿は 404 になる。
+ * キャッシュに残った一覧からも消しておく。
+ */
+export const deletePost = async (postId: string): Promise<void> => {
+  await apiClient.delete(`/posts/${encodeURIComponent(postId)}`);
+  updateCached<Post[]>(cacheKeys.posts, (list) =>
+    list.filter((post) => post.id !== postId),
+  );
+  updateCached<ProfileFeedItem[]>(cacheKeys.profileFeed, (list) =>
+    list.filter((item) => item.type !== "post" || item.post.id !== postId),
+  );
+  invalidateCached(cacheKeys.favorites);
 };
 
 export const likePost = async (postId: string): Promise<Post> => {
@@ -134,6 +155,38 @@ export type PostTrip = {
 export const createTripPost = async (content: string, trip: PostTrip) => {
   const response = await apiClient.post("/posts", { content, trip });
   invalidateCached(cacheKeys.posts);
+  invalidateCached(cacheKeys.profileFeed);
 
   return response.data;
 };
+
+// プロフィールの「投稿」タブ用 ↓
+
+/** 記録中の投稿（タイムラインには出ない）。backend の ProfileMoment と対応 */
+export type ProfileMoment = RecordMoment & {
+  /** どの移動記録の投稿か */
+  recordTitle: string;
+};
+
+/** プロフィールの「投稿」タブの1件 */
+export type ProfileFeedItem =
+  | { type: "post"; post: Post }
+  | { type: "moment"; moment: ProfileMoment };
+
+/**
+ * 自分の投稿を新しい順に取る（GET /posts/profile）。
+ * タイムラインの投稿に加えて、記録中に残した写真・動画・コメントも入る。
+ */
+export const getProfileFeed = async ({
+  limit = POSTS_PAGE_SIZE,
+  offset = 0,
+}: { limit?: number; offset?: number } = {}): Promise<ProfileFeedItem[]> => {
+  const response = await apiClient.get<ProfileFeedItem[]>("/posts/profile", {
+    params: { limit, offset },
+  });
+  return response.data;
+};
+
+/** 一覧の key（投稿と記録中の投稿は id が重なりうるので種類を付ける） */
+export const profileFeedItemKey = (item: ProfileFeedItem) =>
+  item.type === "post" ? `post-${item.post.id}` : `moment-${item.moment.id}`;

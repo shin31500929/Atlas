@@ -1,7 +1,8 @@
 import type { Ref } from "react";
+import { StyleSheet } from "react-native";
 import type { StyleProp, TextInput, ViewStyle } from "react-native";
 import { Searchbar } from "react-native-paper";
-import { COLORS } from "../screens/recording/constants";
+import { useAppTheme } from "../theme/ThemeContext";
 
 type SearchBarProps = {
   value: string;
@@ -33,33 +34,38 @@ const SearchBar = ({
   autoFocus = false,
   style,
   ref,
-}: SearchBarProps) => (
-  <Searchbar
-    ref={ref}
-    mode="bar"
-    value={value}
-    onChangeText={onChangeText}
-    onSubmitEditing={onSubmit}
-    onClearIconPress={onClear}
-    placeholder={placeholder}
-    placeholderTextColor={COLORS.label}
-    iconColor={COLORS.label}
-    loading={loading}
-    autoFocus={autoFocus}
-    autoCapitalize="none"
-    autoCorrect={false}
-    returnKeyType="search"
-    elevation={0}
-    inputStyle={{ color: COLORS.text, fontSize: 15, minHeight: 0 }}
-    style={[
-      {
-        backgroundColor: "#F1F4F2",
-        borderRadius: 14,
-        height: 48,
-      },
-      style,
-    ]}
-  />
-);
+}: SearchBarProps) => {
+  const { colors } = useAppTheme();
+  return (
+    <Searchbar
+      ref={ref}
+      mode="bar"
+      value={value}
+      onChangeText={onChangeText}
+      onSubmitEditing={onSubmit}
+      onClearIconPress={onClear}
+      placeholder={placeholder}
+      placeholderTextColor={colors.textMuted}
+      iconColor={colors.textMuted}
+      loading={loading}
+      autoFocus={autoFocus}
+      autoCapitalize="none"
+      autoCorrect={false}
+      returnKeyType="search"
+      elevation={0}
+      inputStyle={{ color: colors.onSurface, fontSize: 15, minHeight: 0 }}
+      style={[
+        {
+          backgroundColor: colors.card,
+          borderRadius: 24,
+          height: 48,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: colors.border,
+        },
+        style,
+      ]}
+    />
+  );
+};
 
 export default SearchBar;

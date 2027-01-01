@@ -2,7 +2,6 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { useWindowDimensions } from "react-native";
 import HomeScreen from "../screens/home/HomeScreen";
-import PostTabScreen from "../screens/post/PostTabScreen";
 import ProfileScreen from "../screens/profile/ProfileScreen";
 import RecordingTabScreen from "../screens/recording/RecordingTabScreen";
 import SearchScreen from "../screens/search/SearchScreen";
@@ -48,21 +47,7 @@ function MainTabNavigator() {
           ),
         }}
       />
-      <Tab.Screen
-        name="Post"
-        component={PostTabScreen}
-        options={{
-          title: "投稿",
-          tabBarShowLabel: false,
-          tabBarIcon: ({ focused, color, size }) => (
-            <Ionicons
-              name={focused ? "add" : "add-outline"}
-              size={size}
-              color={color}
-            />
-          ),
-        }}
-      />
+      {/* 投稿はフッターには出さない。記録中の画面の「投稿」ボタンから行う */}
       <Tab.Screen
         name="Recording"
         component={RecordingTabScreen}

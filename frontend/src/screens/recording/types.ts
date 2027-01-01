@@ -47,3 +47,32 @@ export type TripRecord = {
   story?: string;
   tags?: string[];
 };
+
+/** 記録中の投稿（写真・動画・コメント）を画面に出すときの形 */
+export type MomentItem = {
+  key: string;
+  comment: string;
+  /** 表示に使う URI（サーバーの URL か、端末のファイル） */
+  mediaUri: string | null;
+  mediaType: "image" | "video" | null;
+  /** ISO 8601 */
+  recordedAt: string;
+  latitude: number | null;
+  longitude: number | null;
+  /** まだ端末にあってサーバーに送っていない */
+  pending: boolean;
+  /** 自分の記録の投稿か（削除ボタンを出す） */
+  isMine: boolean;
+  /** サーバーにある投稿の ID（未送信なら null） */
+  serverId: string | null;
+  /** 端末で振った ID（未送信の投稿を消すのに使う） */
+  clientId: string | null;
+};
+
+/** 地図に立てる投稿のピン */
+export type MomentPin = LatLng & {
+  key: string;
+  comment: string;
+  /** ピンの見出し（無ければ「投稿 n」） */
+  label?: string;
+};
