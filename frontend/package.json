@@ -54,5 +54,11 @@
     "web": "expo start --web",
     "lint": "expo lint"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "glob": "^15.0.21",
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.33"
+    }
+  }
 }
